@@ -41,6 +41,8 @@
   "Stretch": "Stretch",
   "Zoom": "Zoom",
   "Codec": "Codec",
+  "force_software_decode_title": "ソフトウェアデコードを強制",
+  "force_software_decode_desc": "CPU で動画をデコードします。CPU 使用率が高くなる場合があります。変更を適用するにはアプリを再起動してください。",
   "If your device supports newer codecs, it can reduce the video bandwidth requirements": "If your device supports newer codecs, it can reduce the video bandwidth requirements",
   "Host stream bitrate": "Host stream bitrate",
   "Cloud stream bitrate": "Cloud stream bitrate",

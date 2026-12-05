@@ -41,6 +41,8 @@
   "Stretch": "拉伸",
   "Zoom": "缩放",
   "Codec": "编码器",
+  "force_software_decode_title": "强制软件解码",
+  "force_software_decode_desc": "使用 CPU 解码视频，可能增加 CPU 占用。修改后需重启应用生效。",
   "If your device supports newer codecs, it can reduce the video bandwidth requirements": "如果您的设备支持较新的编解码器，则可以降低视频带宽要求。",
   "Host stream bitrate": "主机串流码率",
   "Cloud stream bitrate": "云游戏码率",
