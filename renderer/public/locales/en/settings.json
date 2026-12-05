@@ -41,6 +41,8 @@
   "Stretch": "Stretch",
   "Zoom": "Zoom",
   "Codec": "Codec",
+  "force_software_decode_title": "Force Software Decoding",
+  "force_software_decode_desc": "Decode video using the CPU, which may increase CPU usage. Restart the app to apply changes.",
   "If your device supports newer codecs, it can reduce the video bandwidth requirements": "If your device supports newer codecs, it can reduce the video bandwidth requirements",
   "Host stream bitrate": "Host stream bitrate",
   "Cloud stream bitrate": "Cloud stream bitrate",
