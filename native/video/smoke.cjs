@@ -3,6 +3,15 @@ const { app, BrowserWindow, ipcMain } = require('electron')
 const path = require('node:path')
 const assert = require('node:assert/strict')
 
+ipcMain.handle('video-runtime', (_, action, engine) => {
+  const paths = {
+    lsfg: process.env.XSTREAMING_LSFG_DLL || path.join(process.env['ProgramFiles(x86)'], 'Steam/steamapps/common/Lossless Scaling/Lossless.dll'),
+    intel: process.env.XSTREAMING_INTEL_XEFG_DIR || path.join(__dirname, 'build/intel'),
+    cuda: process.env.XSTREAMING_XEFG_DIR || path.join(process.env.APPDATA, 'dev.openplayer.app/storage/video-runtimes/xefg')
+  }
+  return { path: paths[engine], status: 'ready' }
+})
+
 if (process.env.VULKAN) {
   app.commandLine.appendSwitch('use-vulkan')
   app.commandLine.appendSwitch('enable-features', 'Vulkan,VulkanFromANGLE,DefaultANGLEVulkan,VaapiIgnoreDriverChecks,VaapiVideoDecoder,PlatformHEVCDecoderSupport,CanvasOopRasterization')
@@ -10,7 +19,7 @@ if (process.env.VULKAN) {
   app.commandLine.appendSwitch('ignore-gpu-blocklist')
 }
 
-async function stream(mode, fsr, loopback, height, duration, pause, motion) {
+async function stream(mode, fsr, loopback, height, duration, pause, motion, auto, sourceRate, change) {
   const video = document.querySelector('video')
   video.style.width = '1920px'
   video.style.height = '1080px'
@@ -20,6 +29,7 @@ async function stream(mode, fsr, loopback, height, duration, pause, motion) {
   source.height = height
   const ctx = source.getContext('2d')
   let frame = 0
+  const emitted = new Float64Array(60)
   const track = new MediaStreamTrackGenerator({ kind: 'video' })
   const writer = track.writable.getWriter()
   let startTime = performance.now()
@@ -32,7 +42,10 @@ async function stream(mode, fsr, loopback, height, duration, pause, motion) {
     ctx.fillStyle = '#eee'
     // A stationary patch lets the test detect a black compositor output.
     ctx.fillRect(0, 0, source.width / 4, Math.min(180, source.height / 4))
-    ctx.fillRect(100 + (Math.floor(frame / 2) % 60) * 16, 200, 160, 160)
+    const step = sourceRate === 60 ? 1 : 2
+    const position = Math.floor(frame / step) % 60
+    if (frame % step === 0) emitted[position] = performance.now()
+    ctx.fillRect(100 + position * 16, 200, 160, 160)
     writer.write(new VideoFrame(source, { timestamp: Math.round(frame++ * 1e6 / 60) }))
   }, 4)
   const sender = new RTCPeerConnection()
@@ -53,12 +66,20 @@ async function stream(mode, fsr, loopback, height, duration, pause, motion) {
   }
   await video.play()
   const statuses = []
-  window.videoEffects.start({ mode, fps: 30, fsr, sharpness: 2 }, status => statuses.push(status))
+  window.videoEffects.start({ mode, fps: auto ? 0 : sourceRate, fsr, sharpness: 2 }, status => statuses.push(status))
   const start = performance.now()
   while (!statuses.length && performance.now() - start < 15000)
     await new Promise(resolve => setTimeout(resolve, 50))
   console.log('Video status ' + statuses.join(','))
   const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
+  const detected = []
+  if (change) {
+    for (const next of [60, 30]) {
+      await sleep(3200)
+      detected.push(JSON.parse(document.getElementById('video-effects')?.dataset.rates || '{}').detected)
+      sourceRate = next
+    }
+  }
   let waiting = false
   if (pause) {
     await sleep(1600)
@@ -84,6 +105,7 @@ async function stream(mode, fsr, loopback, height, duration, pause, motion) {
     const start = performance.now()
     let changed = 0, previous = -1, count = 0
     const steps = {}
+    const delays = []
     const timeout = setTimeout(() => reader.cancel(), 2600)
     try {
       while (performance.now() - start < 2000) {
@@ -97,6 +119,11 @@ async function stream(mode, fsr, loopback, height, duration, pause, motion) {
         let left = 0
         while (left < width && row[left * 4] < 128) ++left
         const delta = Math.round((left - previous) / scale)
+        const index = (left / scale - 100) / 16
+        if (index >= 0 && index < 59 && emitted[Math.floor(index)]) {
+          const age = performance.now() - emitted[Math.floor(index)] - (index % 1) * 1000 / sourceRate
+          if (age > 0 && age < 500) delays.push(age)
+        }
         if (previous >= 0 && left < width && Math.abs(delta) >= 2) changed++
         steps[delta] = (steps[delta] || 0) + 1
         previous = left
@@ -107,7 +134,9 @@ async function stream(mode, fsr, loopback, height, duration, pause, motion) {
       await reader.cancel()
       outputTrack.stop()
     }
-    motionStats = { count, changesPerSecond: Math.round(1000 * changed / (performance.now() - start)), steps }
+    delays.sort((a,b) => a-b)
+    motionStats = { count, changesPerSecond: Math.round(1000 * changed / (performance.now() - start)), steps,
+      medianMs: Math.round(delays[Math.floor(delays.length * .5)]), p95Ms: Math.round(delays[Math.floor(delays.length * .95)]) }
   }
   const rates = JSON.parse(canvas?.dataset.rates || 'null')
   let negotiated
@@ -130,7 +159,8 @@ async function stream(mode, fsr, loopback, height, duration, pause, motion) {
   sender.close()
   receiver.close()
   track.stop()
-  return { statuses, rates, negotiated, motionStats, waiting, decodedHeight, outputHeight, playing, stopped: !document.getElementById('video-effects') }
+  if (auto) detected.push(rates?.detected)
+  return { statuses, rates, detected, negotiated, motionStats, waiting, decodedHeight, outputHeight, playing, stopped: !document.getElementById('video-effects') }
 }
 
 app.whenReady().then(async () => {
@@ -140,7 +170,7 @@ app.whenReady().then(async () => {
     webPreferences: {
       sandbox: false,
       backgroundThrottling: false,
-      preload: path.resolve(__dirname, '../../app/preload.js')
+      preload: process.env.BASELINE ? path.resolve(process.env.BASELINE) : path.resolve(__dirname, '../../app/preload.js')
     }
   })
   let pixels
@@ -169,9 +199,10 @@ app.whenReady().then(async () => {
     pixels = undefined
     diagnostics.length = 0
     console.log('Starting', mode, 'renderer', win.webContents.getOSProcessId())
-    const fsr = mode === 'xe4' || mode === 'lsfg' || mode === 'intel2'
+    const fsr = !!process.env.FSR || mode === 'xe4' || mode === 'lsfg' || mode === 'intel2'
     const args = JSON.stringify([mode, fsr, !!process.env.LOOPBACK, Number(process.env.HEIGHT || 720),
-      Number(process.env.DURATION || 3200), !!process.env.PAUSE, !!process.env.MOTION])
+      Number(process.env.DURATION || 3200), !!process.env.PAUSE, !!process.env.MOTION,
+      !!process.env.AUTO, Number(process.env.SOURCE || 30), !!process.env.CHANGE])
     const result = await win.webContents.executeJavaScript('(' + stream.toString() + ')(...' + args + ')')
     console.log(mode, result)
     const [white, black] = await pixels
@@ -183,6 +214,8 @@ app.whenReady().then(async () => {
       continue
     }
     assert.deepEqual(result.statuses, ['active'])
+    if (process.env.CHANGE) assert.deepEqual(result.detected, [30, 60, 30])
+    else if (process.env.AUTO) assert.deepEqual(result.detected, [Number(process.env.SOURCE || 30)])
     if (process.env.RESTART) assert.ok(result.playing && diagnostics.some(msg => msg.includes('Video worker exited')))
     if (process.env.MOTION) assert.ok(result.motionStats.changesPerSecond > 30)
     if (process.env.PAUSE) assert.ok(result.waiting && result.playing)

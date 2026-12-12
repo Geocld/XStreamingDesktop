@@ -85,17 +85,6 @@ const getSettingsMetas = (t) => {
         ],
       },
       {
-        name: 'fsr',
-        type: 'radio',
-        title: t('FSR'),
-        description: t('FSR_desc'),
-        needRestart: false,
-        data: [
-          { value: false, label: t('Disable') },
-          { value: true, label: t('Enable') },
-        ],
-      },
-      {
         name: 'discord_rpc',
         type: 'radio',
         title: t('discord_rpc_title'),
@@ -105,41 +94,8 @@ const getSettingsMetas = (t) => {
           { value: false, label: t('Disable') },
         ],
       },
-      // {
-      //   name: 'fsr_sharpness',
-      //   type: 'slider',
-      //   min: 0,
-      //   max: 10,
-      //   step: 1,
-      //   title: t('fsr_sharpness_title'),
-      //   description: t('fsr_sharpness_desc'),
-      //   data: [],
-      // },
     ],
     streaming: [
-      ...(typeof window !== 'undefined' && window.videoEffects ? [{
-        name: 'frame_generation',
-        type: 'select',
-        title: t('fg_title'),
-        description: t('fg_desc'),
-        data: [
-          { value: 'off', label: t('Disable') },
-          { value: 'lsfg', label: 'Lossless Scaling · LSFG 2×' },
-          { value: 'intel2', label: 'Intel XeFG 2×' },
-          { value: 'xe2', label: 'CUDA XeMFG 2×' },
-          { value: 'xe4', label: 'CUDA XeMFG 4×' },
-          { value: 'xe6', label: 'CUDA XeMFG 6×' },
-        ],
-      }, {
-        name: 'frame_generation_fps',
-        type: 'radio',
-        title: t('fg_rate'),
-        description: t('fg_rate_desc'),
-        data: [
-          { value: '30', label: '30 FPS' },
-          { value: '60', label: '60 FPS' },
-        ],
-      }] : []),
       {
         name: 'resolution',
         type: 'radio',

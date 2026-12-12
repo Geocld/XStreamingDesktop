@@ -1,4 +1,5 @@
 {
+  "fg_detected": "Automático {{fps}} FPS",
   "resolution_target": "Solicitado {{height}}p",
   "fg_waiting": "Aguardando quadros · Vídeo original",
   "fg_fallback": "Geração parada · Vídeo original",

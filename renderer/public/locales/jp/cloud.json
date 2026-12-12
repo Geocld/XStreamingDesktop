@@ -1,4 +1,5 @@
 {
+  "fg_detected": "自動判定 {{fps}} FPS",
   "resolution_target": "要求 {{height}}p",
   "fg_waiting": "フレーム生成待機中（元の映像）",
   "fg_fallback": "フレーム生成停止（元の映像）",

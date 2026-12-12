@@ -154,7 +154,7 @@ napi_value processFrame(napi_env env, napi_callback_info info) {
         napi_get_value_uint32(env, args[6], &job->factor) != napi_ok ||
         (job->intel && job->factor != 2) ||
         (job->factor != 0 && job->factor != 2 && job->factor != 4 && job->factor != 6) ||
-        napi_get_value_string_utf16(env, args[0], nullptr, 0, &length) != napi_ok || length >= 1024 ||
+        napi_get_value_string_utf16(env, args[0], nullptr, 0, &length) != napi_ok || !length || length >= 1024 ||
         napi_get_value_uint32(env, args[1], &job->size.w) != napi_ok ||
         napi_get_value_uint32(env, args[2], &job->size.h) != napi_ok ||
         job->size.w < 128 || job->size.w > 2560 || job->size.h < 128 || job->size.h > 1440 ||

@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useTranslation } from "next-i18next";
 import { useSettings } from "../context/userContext";
 
-type FrameRates = { engine: string, input: number, output: number, display: number }
+type FrameRates = { engine: string, input: number, output: number, display: number, detected?: number }
 
 function frameRates(): FrameRates | undefined {
   const raw = document.getElementById("video-effects")?.dataset.rates;
@@ -77,6 +77,7 @@ function Perform({ xPlayer, connectState }) {
     !rates && performance.effectState === 'fallback' && t('fg_fallback'),
     ...(rates ? [
       rates.engine,
+      rates.detected !== undefined && t("fg_detected", { fps: rates.detected || '…' }),
       t("fg_input") + " " + rates.input,
       t("fg_output") + " " + rates.output,
       t("fg_display") + " " + rates.display,

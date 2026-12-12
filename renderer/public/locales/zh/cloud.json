@@ -1,4 +1,5 @@
 {
+  "fg_detected": "自动识别 {{fps}} FPS",
   "resolution_target": "请求 {{height}}p",
   "fg_waiting": "插帧等待中 · 原画面",
   "fg_fallback": "插帧已停 · 原画面",

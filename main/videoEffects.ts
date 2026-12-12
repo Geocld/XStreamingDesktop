@@ -1,9 +1,12 @@
-import { existsSync, readFileSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { join } from 'node:path'
 import type {} from 'electron'
 import { ipcRenderer } from 'electron'
 
 import { createFsr } from './fsr'
+import { createCadenceProbe } from './cadenceProbe'
+import { frameGenerator } from '../shared/frameGeneration'
+import type { Engine, RuntimeInfo } from './videoRuntimes'
 
 declare const __non_webpack_require__: NodeRequire
 declare const MediaStreamTrackProcessor: new (options: { track: MediaStreamTrack, maxBufferSize: number }) => {
@@ -24,30 +27,10 @@ type Options = { mode: string, fps: number, fsr: boolean, sharpness: number }
 let stopSession: (() => void) | undefined
 let sharpness = 2
 
-function runtimePath(mode: string) {
-    const steam = join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Steam')
-    if (mode === 'lsfg') {
-        return process.env.XSTREAMING_LSFG_DLL ||
-            join(steam, 'steamapps', 'common', 'Lossless Scaling', 'Lossless.dll')
-    }
-    if (mode !== 'intel2') {
-        return process.env.XSTREAMING_XEFG_DIR ||
-            join(process.env.APPDATA, 'dev.openplayer.app', 'storage', 'video-runtimes', 'xefg')
-    }
-    if (process.env.XSTREAMING_INTEL_XEFG_DIR) return process.env.XSTREAMING_INTEL_XEFG_DIR
-    const local = join(process.env.APPDATA, 'xstreaming', 'video-runtimes', 'xefg')
-    if (existsSync(join(local, 'libxess_fg.dll'))) return local
-    // Inspect only Steam's registered libraries and the known game directory.
-    // The worker validates both DLL digests before using this runtime.
-    try {
-        const vdf = readFileSync(join(steam, 'steamapps', 'libraryfolders.vdf'), 'utf8')
-        for (const match of vdf.matchAll(/"path"\s+"([A-Za-z]:\\[^"]+)"/g)) {
-            const root = match[1].replace(/\\\\/g, '\\')
-            const dir = join(root, 'steamapps', 'common', 'Arc Raiders', 'PioneerGame', 'Binaries', 'Win64')
-            if (existsSync(join(dir, 'libxess_fg.dll')) && existsSync(join(dir, 'libxell.dll'))) return dir
-        }
-    } catch { /* Steam is optional */ }
-    return local
+let generation = 0
+
+export function videoRuntime(action: 'choose' | 'check' | 'reset', key: Engine): Promise<RuntimeInfo> {
+    return ipcRenderer.invoke('video-runtime', action, key)
 }
 
 export function setSharpness(value: number) {
@@ -55,29 +38,32 @@ export function setSharpness(value: number) {
 }
 
 // Everything from the video callback through presentation stays in the
-// isolated preload world. No handles, paths or pixels cross contextBridge.
-export function startFrameGeneration(options: Options, report: (status: Status) => void) {
+// isolated preload world. No handles or pixels cross contextBridge.
+export async function startFrameGeneration(options: Options, report: (status: Status) => void) {
     stopSession?.()
+    const session = ++generation
     const { mode, fsr } = options
-    if (!['lsfg', 'intel2', 'xe2', 'xe4', 'xe6'].includes(mode)) return
+    const generator = frameGenerator(mode)
+    if (!generator) return
     const state = document.documentElement.dataset
     state.frameGeneration = 'waiting'
-    const intel = mode === 'intel2'
+    const canvas = document.createElement('canvas')
+    const intel = generator.engine === 'intel'
+    const auto = options.fps === 0
     const xe = mode === 'lsfg' ? 0 : intel ? 2 : Number(mode.slice(2))
-    const fps = options.fps === 60 ? 60 : 30
-    const frameTime = 1000 / (fps * (xe || 2))
+    let fps = options.fps === 60 ? 60 : 30
     setSharpness(options.sharpness)
-    const runtime = runtimePath(mode)
-    const files = xe ? ['libxell.dll', 'libxess_fg.dll'].map(name => join(runtime, name)) : [runtime]
-    if (!files.every(file => existsSync(file))) {
+    const info = await videoRuntime('check', generator.engine).catch(() => undefined)
+    if (session !== generation) return
+    if (info?.status !== 'ready') {
         state.frameGeneration = 'fallback'
-        report('missing')
+        report(info?.status === 'missing' ? 'missing' : 'failed')
         return
     }
-
-    const canvas = document.createElement('canvas')
+    const runtime = info.path
     canvas.id = 'video-effects'
     const context = fsr ? null : canvas.getContext('2d', { alpha: false })
+    let probe: ReturnType<typeof createCadenceProbe>
     let upscaler: ReturnType<typeof createFsr>
     let generate: Generator
     let video: HTMLVideoElement
@@ -89,7 +75,7 @@ export function startFrameGeneration(options: Options, report: (status: Status) 
     let lastSource = -Infinity, lastDisplay = -Infinity
     let lastResult = performance.now(), since = lastResult
     let displayed = 0, accepted = 0, baseline = 0
-    const engine = intel ? 'Intel XeFG 2×' : xe ? 'CUDA XeMFG ' + xe + '×' : 'LSFG 2×'
+    const engine = generator.label
     let xeOutput: Frame
     let xeReady = false
     const pending: Frame[] = []
@@ -109,6 +95,7 @@ export function startFrameGeneration(options: Options, report: (status: Status) 
         pending.length = 0
         pool.length = 0
         lastSource = lastDisplay = -Infinity
+        probe?.reset()
         generate?.()
     }
 
@@ -118,6 +105,7 @@ export function startFrameGeneration(options: Options, report: (status: Status) 
         cancelAnimationFrame(animation)
         detachVideo()
         upscaler?.dispose()
+        probe?.dispose()
         delete state.frameGeneration
         window.removeEventListener('pagehide', stop)
         stopSession = undefined
@@ -183,21 +171,34 @@ export function startFrameGeneration(options: Options, report: (status: Status) 
         const id = epoch
         lastInput = performance.now()
         if (lastSource === -Infinity) lastResult = lastInput
-        const gap = time - lastSource
+        let gap = time - lastSource
         // Sample 30 fps games transported as repeated 60 Hz frames on the
         // media timeline, independent of the monitor's refresh rate.
-        if (busy || document.hidden || (gap >= 0 && gap < 750 / fps)) {
+        if (busy || document.hidden || (!auto && gap >= 0 && gap < 750 / fps)) {
             decoded?.close()
             return
         }
         busy = true
-        lastSource = time
         try {
             const frame = decoded || new VideoFrame(video)
             const { width, height } = frame.visibleRect
             const bytes = width * height * 4
-            const source = buffer(bytes)
+            let source: ArrayBuffer
             try {
+                probe?.observe(frame, time)
+                if (auto) {
+                    const detected = probe.detected
+                    if (detected && detected !== fps) {
+                        fps = detected
+                        gap = Infinity
+                        xeReady = false
+                        pending.length = 0
+                        resetCounters(performance.now())
+                    }
+                    if (gap >= 0 && gap < 750 / fps) return
+                }
+                lastSource = time
+                source = buffer(bytes)
                 await frame.copyTo(source, { format: 'RGBA' })
             } finally {
                 frame.close()
@@ -237,10 +238,13 @@ export function startFrameGeneration(options: Options, report: (status: Status) 
         }
     }
 
-    function draw({ pixels, width, height }: Frame) {
+    function syncStyle() {
         if (canvas.style.width !== video.style.width) canvas.style.width = video.style.width
         if (canvas.style.height !== video.style.height) canvas.style.height = video.style.height
         if (canvas.style.objectFit !== video.style.objectFit) canvas.style.objectFit = video.style.objectFit
+    }
+
+    function draw({ pixels, width, height }: Frame) {
         if (upscaler) {
             upscaler.draw(pixels, width, height, video, sharpness)
         } else {
@@ -258,7 +262,7 @@ export function startFrameGeneration(options: Options, report: (status: Status) 
         baseline = generate.produced()
     }
 
-    // Count completed native outputs before the display drops surplus frames.
+    // Count outputs queued by the engine before the display drops surplus frames.
     // Never infer output from the selected multiplier or from the monitor Hz.
     function recordRates(now: number) {
         const elapsed = now - since
@@ -268,6 +272,7 @@ export function startFrameGeneration(options: Options, report: (status: Status) 
             const rate = (count: number) => Math.round(count * 1000 / elapsed)
             canvas.dataset.rates = JSON.stringify({
                 engine, input: rate(accepted), output: rate(total - baseline), display: rate(displayed),
+                detected: auto ? probe.detected : undefined,
             })
         }
         since = now
@@ -303,10 +308,12 @@ export function startFrameGeneration(options: Options, report: (status: Status) 
             }
             return recover(paused ? 'Input paused' : 'Output stalled', paused)
         }
+        const frameTime = 1000 / (fps * (xe || 2))
         if (now - lastDisplay < frameTime - 1) return
         try {
             const frame = xe ? xeOutput : pending.shift()
             if (!frame || (xe && (!xeReady || !generate(frame.pixels)))) return
+            syncStyle()
             draw(frame)
             if (!xe) pool.push(frame.pixels)
             if (!canvas.isConnected && (xe || pending.length)) {
@@ -330,6 +337,7 @@ export function startFrameGeneration(options: Options, report: (status: Status) 
         canvas.addEventListener('webglcontextlost', () => fail('WebGL context lost'), { once: true })
         if (fsr) upscaler = createFsr(canvas)
         else if (!context) throw new Error('Canvas unavailable')
+        if (auto) probe = createCadenceProbe()
         const binary = 'build/Release/effects.node'
         const packaged = join(process.resourcesPath, 'video', binary)
         generate = __non_webpack_require__(existsSync(packaged)
@@ -342,6 +350,7 @@ export function startFrameGeneration(options: Options, report: (status: Status) 
 }
 
 export function stopFrameGeneration() {
+    ++generation
     stopSession?.()
     delete document.documentElement.dataset.frameGeneration
 }

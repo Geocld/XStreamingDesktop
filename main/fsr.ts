@@ -1,35 +1,35 @@
 declare const __FSR_EASU__: string
 declare const __FSR_RCAS__: string
 
+export function fragmentProgram(gl: WebGL2RenderingContext, fragment: string) {
+    const pass = gl.createProgram()
+    function attach(type: number, source: string) {
+        const shader = gl.createShader(type)
+        gl.shaderSource(shader, '#version 300 es\nprecision highp float;\n' + source)
+        gl.compileShader(shader)
+        if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader))
+        gl.attachShader(pass, shader)
+        gl.deleteShader(shader)
+    }
+    attach(gl.VERTEX_SHADER, `
+        void main() {
+            vec2 pos = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+            gl_Position = vec4(pos * 2.0 - 1.0, 0, 1);
+        }`)
+    attach(gl.FRAGMENT_SHADER, fragment)
+    gl.linkProgram(pass)
+    if (!gl.getProgramParameter(pass, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pass))
+    return {
+        pass,
+        resolution: gl.getUniformLocation(pass, 'iResolution'),
+        sharpness: gl.getUniformLocation(pass, 'sharpness'),
+    }
+}
+
 // Keep the EASU intermediate on the GPU. RCAS sharpens the upscaled texture.
 export function createFsr(canvas: HTMLCanvasElement) {
     const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, depth: false })
     if (!gl) throw new Error('WebGL 2 unavailable')
-
-    function program(fragment: string) {
-        const pass = gl.createProgram()
-        function attach(type: number, source: string) {
-            const shader = gl.createShader(type)
-            gl.shaderSource(shader, '#version 300 es\nprecision highp float;\n' + source)
-            gl.compileShader(shader)
-            if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw new Error(gl.getShaderInfoLog(shader))
-            gl.attachShader(pass, shader)
-            gl.deleteShader(shader)
-        }
-        attach(gl.VERTEX_SHADER, `
-            void main() {
-                vec2 pos = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
-                gl_Position = vec4(pos * 2.0 - 1.0, 0, 1);
-            }`)
-        attach(gl.FRAGMENT_SHADER, fragment)
-        gl.linkProgram(pass)
-        if (!gl.getProgramParameter(pass, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(pass))
-        return {
-            pass,
-            resolution: gl.getUniformLocation(pass, 'iResolution'),
-            sharpness: gl.getUniformLocation(pass, 'sharpness'),
-        }
-    }
 
     function texture() {
         const t = gl.createTexture()
@@ -40,8 +40,8 @@ export function createFsr(canvas: HTMLCanvasElement) {
         return t
     }
 
-    const easu = program(__FSR_EASU__)
-    const rcas = program(__FSR_RCAS__)
+    const easu = fragmentProgram(gl, __FSR_EASU__)
+    const rcas = fragmentProgram(gl, __FSR_RCAS__)
     const source = texture()
     const scaled = texture()
     const target = gl.createFramebuffer()
@@ -54,6 +54,7 @@ export function createFsr(canvas: HTMLCanvasElement) {
     return {
         draw(pixels: ArrayBuffer, width: number, height: number, video: HTMLVideoElement, sharpness: number) {
             if (gl.isContextLost()) throw new Error('WebGL context lost')
+            gl.activeTexture(gl.TEXTURE0)
             const sx = video.clientWidth * window.devicePixelRatio / width
             const sy = video.clientHeight * window.devicePixelRatio / height
             const scale = Math.min(3, Math.max(1, video.style.objectFit === 'contain'
@@ -62,13 +63,13 @@ export function createFsr(canvas: HTMLCanvasElement) {
             if (w !== outputWidth || h !== outputHeight) {
                 canvas.width = outputWidth = w
                 canvas.height = outputHeight = h
-                gl.viewport(0, 0, w, h)
                 gl.bindTexture(gl.TEXTURE_2D, scaled)
                 gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
                 gl.bindFramebuffer(gl.FRAMEBUFFER, target)
                 if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE)
                     throw new Error('FSR framebuffer unavailable')
             }
+            gl.viewport(0, 0, w, h)
             gl.bindTexture(gl.TEXTURE_2D, source)
             if (width !== inputWidth || height !== inputHeight) {
                 inputWidth = width

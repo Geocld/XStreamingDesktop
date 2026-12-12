@@ -28,9 +28,8 @@ int wmain(int argc, wchar_t** argv) {
             if (!effect) {
                 if (frames.size.w < 128 || frames.size.h < 128 ||
                     frames.size.w > 2560 || frames.size.h > 1440) return 3;
-                effect = frames.factor
-                    ? createXefg(frames.path, frames.size, frames.factor, &frames)
-                    : createLsfg(frames.path, frames.size);
+                if (frames.factor) effect = createXefg(frames.path, frames.size, frames.factor, &frames);
+                else effect = createLsfg(frames.path, frames.size);
             }
             frames.valid = effect->process(frames.input, frames.slots[0], frames.reset, frames.fps);
             if (!frames.factor) {

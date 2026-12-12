@@ -21,4 +21,10 @@ node node_modules/electron/cli.js native/video/smoke.cjs
 
 Set `MODES` to a comma-separated list from `lsfg,intel2,xe2,xe4,xe6`. Set `PAUSE=1` to simulate a loading screen. The loopback uses H.264 if available. Set `VULKAN=1` to test the Vulkan path.
 
+## Automatic cadence
+
+Run `node tests/cadence.cjs` for the detector tests. Set `AUTO=1` in the loopback to detect 30 or 60 FPS from asynchronous luma samples (20,736 bytes per decoded frame). Use `CHANGE=1` with automatic detection to check 30 → 60 → 30, or use `SOURCE=60` alone with automatic detection for a constant 60 FPS source. Static scenes hold the last estimate. Before the first estimate the sampler runs at 30 FPS.
+
+Set `FSR=1` to include FSR in all modes. To compare against a previous build, set `BASELINE` to the path of its extracted preload.js and select a mode supported by that build. The motion test estimates frame age from block position at canvas capture. The result includes local encoding, transport, decoding and capture time. It cannot measure controller latency or physical display refresh.
+
 The XeFG integration uses video frames, flat depth and zero game motion vectors. Motion quality depends on the runtime and scene. A successful local loopback does not establish which codecs a remote Xbox will send.

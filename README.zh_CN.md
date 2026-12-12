@@ -36,17 +36,19 @@ XStreaming 是一款开源的 Xbox/云游戏串流移动端客户端，借鉴了
 
 ## Windows 帧生成与超分辨率
 
-在「设置 → 串流」选择帧生成方式和游戏原始帧率，再开始主机串流或云游戏。默认关闭。30 帧游戏即使通过 60 FPS 的视频流传输，也选 30 FPS。程序按视频时间戳采样，不会自动检测游戏的实际帧率。原生 60 帧游戏请选 60 FPS 或关闭插帧。
+在「设置 → 画质增强」选择帧生成方式和游戏原始帧率。帧生成默认关闭。自动模式根据画面变化估算 30 或 60 FPS，静止时沿用上次结果。若 30 帧游戏通过 60 FPS 视频流传输且识别不准，可手动选择 30 FPS。
+
+展开「帧生成运行库」可查看文件状态、选择 DLL 或文件夹、重新检测或恢复自动查找。修改后重新连接串流。
 
 | 方式 | 依赖 | 默认读取位置 |
 | --- | --- | --- |
 | LSFG 2× | Direct3D 11 和本机安装的 Lossless Scaling，已测试 3.2.2 | `%ProgramFiles(x86)%\Steam\steamapps\common\Lossless Scaling\Lossless.dll` |
-| Intel XeFG 2× | 兼容 Direct3D 12 的显卡，原版 `libxess_fg.dll` 1.3.1.78 和 `libxell.dll` 1.3.2.10 | 优先读取 `XSTREAMING_INTEL_XEFG_DIR` 指定的目录，其次检查 `%APPDATA%\xstreaming\video-runtimes\xefg` 和 Steam 库中 ARC Raiders 的 Win64 目录 |
+| Intel XeFG 2× | 兼容 Direct3D 12 的显卡，原版 `libxess_fg.dll` 1.3.1.78 和 `libxell.dll` 1.3.2.10 | Windows x64 包已内置 Intel 原版，可用 `XSTREAMING_INTEL_XEFG_DIR` 指定其他目录 |
 | CUDA XeMFG 2×、4×、6× | NVIDIA 显卡、Direct3D 12 和 [OpenPlayer 支持的 CUDA 运行库](https://github.com/AreChen/OpenPlayer/blob/main/docs/plugins/native-sdk.md#cuda-xemfg-frame-generation-on-windows-x64) | `%APPDATA%\dev.openplayer.app\storage\video-runtimes\xefg` 下的 `libxess_fg.dll` 和 `libxell.dll` |
 
-可用环境变量 `XSTREAMING_LSFG_DLL` 指定 DLL 完整路径，或用 `XSTREAMING_XEFG_DIR` 指定 XeMFG 目录。应用不附带这些文件。无需同时开启外部插帧。文件缺失或初始化失败时会提示并保留原始画面。
+可用环境变量 `XSTREAMING_LSFG_DLL` 指定 DLL 完整路径，或用 `XSTREAMING_XEFG_DIR` 指定 XeMFG 目录。LSFG 和 CUDA 版运行库需自行提供。无需同时开启外部插帧。文件缺失或初始化失败时会提示并保留原始画面。
 
-在「设置 → 基础」开启 FSR，可以对插帧后的画面进行空间超分和锐化。支持最高 2560 × 1440 的 SDR 输入。选择「1440p (β)」后，客户端会向 Xbox 请求更高的分辨率。最终画质取决于主机或云服务，性能面板会在收到统计数据后显示实际分辨率和协商编码。
+在「画质增强」可单独开启 FSR 超分辨率，并调节与游戏内菜单共用的锐度值。支持最高 2560 × 1440 的 SDR 输入。在「串流」选择「1440p (β)」后，客户端会向 Xbox 请求更高的分辨率。最终画质取决于主机或云服务，性能面板会在收到统计数据后显示实际分辨率和协商编码。
 
 性能面板分别显示 WebRTC 串流帧率、插帧引擎每秒接受的原始采样数、插帧后每秒总输出数（含原帧）和画布每秒实际绘制数。例如，60 FPS 串流承载 30 FPS 游戏时，4× 在 60 Hz 屏幕上可能显示约 30 → 120 → 60。客户端按设置采样，无法直接测量游戏内部帧率。系统合成器和显示器还可能丢弃部分绘制帧。插帧会增加显示延迟，快速转动镜头时可能出现伪影。
 

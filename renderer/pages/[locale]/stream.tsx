@@ -26,7 +26,9 @@ import { useSettings } from "../../context/userContext";
 import { getStaticPaths, makeStaticProperties } from "../../lib/get-static";
 import Ipc from "../../lib/ipc";
 import { configureDimensions } from "../../lib/streamDimensions";
-import { DISPLAY_KEY, FSR_DISPLAY_KEY } from "../../common/constans";
+import { frameGenerator } from "../../../shared/frameGeneration";
+import { getSharpness } from "../../common/fsrSettings";
+import { DISPLAY_KEY } from "../../common/constans";
 import type {
   NativeGamepadTestControllerSnapshot,
   NativeGamepadTestSnapshot,
@@ -44,10 +46,6 @@ const DEFAULT_OPTIONS = {
   saturation: 100,
   contrast: 100,
   brightness: 100,
-};
-
-const FSR_DEFAULT_OPTIONS = {
-  sharpness: 2,
 };
 
 const createEmptyNativeGamepadState = () => ({
@@ -747,18 +745,7 @@ function Stream() {
       // Set deadzone
       xPlayer.setGamepadDeadZone(settings.dead_zone);
 
-      // Set fsr sharpness
-      const _fsrDisplayOptions = window.localStorage.getItem(FSR_DISPLAY_KEY);
-      let fsrDisplayOptions = FSR_DEFAULT_OPTIONS
-
-      if (_fsrDisplayOptions) {
-        try {
-          fsrDisplayOptions = JSON.parse(_fsrDisplayOptions);
-        } catch {
-          fsrDisplayOptions = DEFAULT_OPTIONS;
-        }
-      }
-      xPlayer.setFsrSharpness(fsrDisplayOptions.sharpness);
+      xPlayer.setFsrSharpness(getSharpness());
 
       // Set gamepad maping
       if (settings.gamepad_maping) {
@@ -926,19 +913,20 @@ function Stream() {
         if (event.state === "connected") {
           setLoadingText(t("Connected"));
 
-          if (settings.fsr && (!window.videoEffects || settings.frame_generation === 'off')) {
+          if (settings.fsr && (!window.videoEffects || !frameGenerator(settings.frame_generation))) {
             setTimeout(() => {
               xPlayer && xPlayer.startFSR(() => {
+                const videoHolder = document.getElementById('videoHolder');
+                const canvasContainer = document.getElementById('canvas-container');
+                if (!videoHolder || !canvasContainer) return;
+                videoHolder.style.visibility = 'hidden';
+                canvasContainer.style.visibility = 'visible';
                 addToast({
                     title: t('FSR started'),
                     color: 'success'
                   });
               });
 
-              const videoHolder = document.getElementById('videoHolder');
-              const canvasContainer = document.getElementById('canvas-container');
-              videoHolder.style.visibility = 'hidden';
-              canvasContainer.style.visibility = 'visible';
             }, 3000)
           }
 
@@ -1151,15 +1139,12 @@ function Stream() {
 
   useEffect(() => {
     const mode = settings.frame_generation;
-    if (connectState !== "connected" || mode === 'off' || !window.videoEffects) return;
-    let sharpness = FSR_DEFAULT_OPTIONS.sharpness;
-    try {
-      sharpness = JSON.parse(localStorage.getItem(FSR_DISPLAY_KEY))?.sharpness ?? sharpness;
-    } catch { /* use default sharpness */ }
+    const generator = frameGenerator(mode);
+    if (connectState !== "connected" || !generator || !window.videoEffects) return;
     window.videoEffects.start({
-      mode, fps: Number(settings.frame_generation_fps), fsr: settings.fsr, sharpness,
+      mode, fps: Number(settings.frame_generation_fps), fsr: settings.fsr, sharpness: getSharpness(),
     }, (status) => {
-      const engine = mode === 'lsfg' ? 'LSFG 2×' : mode === 'intel2' ? 'Intel XeFG 2×' : `CUDA XeMFG ${mode.slice(2)}×`;
+      const engine = generator.label;
       const files = mode === 'lsfg' ? 'Lossless.dll' : 'libxess_fg.dll + libxell.dll';
       addToast({
         title: t(`fg_${status}`, { engine, files }),

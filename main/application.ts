@@ -1,6 +1,7 @@
 import { app as ElectronApp, BrowserWindow, dialog, powerSaveBlocker, ipcMain } from "electron";
 import { appendFile } from 'node:fs'
 import { join } from 'node:path'
+import { defaultRuntime, inspectRuntime, type Engine, type RuntimeInfo } from './videoRuntimes'
 import serve from "electron-serve";
 import Store from "electron-store";
 import Debug from "debug";
@@ -9,6 +10,7 @@ import Authentication from "./authentication";
 import MsalAuthentication from "./MsalAuthentication";
 import Ipc from "./ipc";
 import { defaultSettings } from '../renderer/context/userContext.defaults'
+import { frameGenerator } from '../shared/frameGeneration'
 import DiscordRpcHelper from './helpers/discordrpc'
 
 import xboxWebApi from "xbox-webapi";
@@ -55,6 +57,12 @@ export default class Application {
 
     const settings: any = this._store.get('settings', defaultSettings)
 
+    // Retired experimental modes must not activate a different engine on upgrade.
+    if (settings.frame_generation && settings.frame_generation !== 'off' && !frameGenerator(settings.frame_generation)) {
+      settings.frame_generation = 'off'
+      this._store.set('settings.frame_generation', 'off')
+    }
+
     // Restore Auto for installations that saved the experimental preference.
     if (settings.codec === 'video/H265') {
       settings.codec = defaultSettings.codec
@@ -83,6 +91,31 @@ export default class Application {
     this.loadApplicationDefaults();
 
     this._ipc = new Ipc(this);
+    if (this._isWindows) ipcMain.handle('video-runtime', async (event, action, key: Engine): Promise<RuntimeInfo> => {
+      const win: BrowserWindow = this._mainWindow
+      if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame ||
+          !['lsfg', 'intel', 'cuda'].includes(key) || !['check', 'choose', 'reset'].includes(action))
+        throw new Error('Invalid video runtime request')
+      const url = new URL(event.senderFrame.url)
+      if (url.protocol !== 'app:' && !((!this._isProduction || this._isCi) && url.hostname === 'localhost'))
+        throw new Error('Invalid video runtime origin')
+      const entry = 'videoRuntimes.' + key
+      let rejected = false
+      if (action === 'reset') this._store.delete(entry)
+      if (action === 'choose') {
+        const result = await dialog.showOpenDialog(win, key === 'lsfg'
+          ? { properties: ['openFile'], filters: [{ name: 'Lossless.dll', extensions: ['dll'] }] }
+          : { properties: ['openDirectory'] })
+        if (!result.canceled && result.filePaths.length) {
+          const path = result.filePaths[0]
+          if (await inspectRuntime(key, path) === 'ready') this._store.set(entry, path)
+          else rejected = true
+        }
+      }
+      const custom = this._store.get(entry) as string
+      const path = custom || defaultRuntime(key, process.resourcesPath)
+      return { path, custom: !!custom, status: await inspectRuntime(key, path), rejected }
+    })
     ipcMain.on('video-effects-error', (event, mode, error) => {
       if (event.sender === this._mainWindow?.webContents && typeof error === 'string') {
         this.logVideoFailure(`${mode} ${error.slice(0, 160)}`)

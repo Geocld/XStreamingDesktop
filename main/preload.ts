@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, shell } from 'electron'
 import pkg from '../package.json'
-import { startFrameGeneration, stopFrameGeneration, setSharpness } from './videoEffects'
+import { startFrameGeneration, stopFrameGeneration, setSharpness, videoRuntime } from './videoEffects'
 
 export const Preload = {
 
@@ -81,5 +81,6 @@ if (process.platform === 'win32') {
         start: startFrameGeneration,
         stop: stopFrameGeneration,
         setSharpness,
+        runtime: videoRuntime,
     })
 }

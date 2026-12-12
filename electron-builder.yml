@@ -1,5 +1,6 @@
 appId: com.Geocld.xstreaming
 productName: XStreaming
+beforePack: native/video/intel.cjs
 copyright: Copyright © 2024 Geocld
 
 directories:
@@ -44,6 +45,10 @@ win:
         - build/Release/video-worker.exe
         - LICENSE-lsfg-vk.md
         - LICENSE-OpenPlayer
+        - build/intel/libxell.dll
+        - build/intel/libxess_fg.dll
+        - build/intel/LICENSE.txt
+        - build/intel/third-party-programs.txt
   # icon: "src/app/assets/images/icon.ico"
   target:
     - "zip"

@@ -1,5 +1,6 @@
 import IpcBase from './base'
 import { defaultSettings } from '../../renderer/context/userContext.defaults'
+import { frameGenerator } from '../../shared/frameGeneration'
 
 export default class IpcSettings extends IpcBase {
 
@@ -7,6 +8,7 @@ export default class IpcSettings extends IpcBase {
         return new Promise((resolve) => {
             const oldSettings = this._application._store.get('settings', defaultSettings) as any
             const newSettings = {...defaultSettings, ...args}
+            if (!frameGenerator(newSettings.frame_generation)) newSettings.frame_generation = 'off'
             this._application._store.set('settings', newSettings)
 
             const rpcEnabled = (newSettings as any).discord_rpc
@@ -33,6 +35,7 @@ export default class IpcSettings extends IpcBase {
         return new Promise((resolve) => {
             const settings = {...defaultSettings}
             this._application._store.delete('settings')
+            this._application._store.delete('videoRuntimes')
 
             this._application._store.set('settings', settings)
 
