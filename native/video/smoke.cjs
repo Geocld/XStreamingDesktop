@@ -10,7 +10,7 @@ if (process.env.VULKAN) {
   app.commandLine.appendSwitch('ignore-gpu-blocklist')
 }
 
-async function stream(mode, fsr, loopback, height, duration, pause, motion, codec) {
+async function stream(mode, fsr, loopback, height, duration, pause, motion) {
   const video = document.querySelector('video')
   video.style.width = '1920px'
   video.style.height = '1080px'
@@ -41,23 +41,13 @@ async function stream(mode, fsr, loopback, height, duration, pause, motion, code
     sender.onicecandidate = e => e.candidate && receiver.addIceCandidate(e.candidate)
     receiver.onicecandidate = e => e.candidate && sender.addIceCandidate(e.candidate)
     receiver.ontrack = e => { video.srcObject = new MediaStream([e.track]) }
-    if (codec) {
-      receiver.addTransceiver('video', { direction: 'recvonly' })
-      if (!window.preferHevc(receiver)) throw new Error('No HEVC receiver')
-      await receiver.setLocalDescription(await receiver.createOffer())
-      sender.addTrack(track)
-      await sender.setRemoteDescription(receiver.localDescription)
-      await sender.setLocalDescription(await sender.createAnswer())
-      await receiver.setRemoteDescription(sender.localDescription)
-    } else {
-      const transceiver = sender.addTransceiver(track, { direction: 'sendonly' })
-      const codecs = RTCRtpSender.getCapabilities('video').codecs.filter(c => c.mimeType === 'video/H264')
-      if (codecs.length) transceiver.setCodecPreferences(codecs)
-      await sender.setLocalDescription(await sender.createOffer())
-      await receiver.setRemoteDescription(sender.localDescription)
-      await receiver.setLocalDescription(await receiver.createAnswer())
-      await sender.setRemoteDescription(receiver.localDescription)
-    }
+    const transceiver = sender.addTransceiver(track, { direction: 'sendonly' })
+    const codecs = RTCRtpSender.getCapabilities('video').codecs.filter(c => c.mimeType === 'video/H264')
+    if (codecs.length) transceiver.setCodecPreferences(codecs)
+    await sender.setLocalDescription(await sender.createOffer())
+    await receiver.setRemoteDescription(sender.localDescription)
+    await receiver.setLocalDescription(await receiver.createAnswer())
+    await sender.setRemoteDescription(receiver.localDescription)
   } else {
     video.srcObject = new MediaStream([track])
   }
@@ -175,22 +165,15 @@ app.whenReady().then(async () => {
   })
   await win.loadURL('data:text/html,<style>video,canvas{position:absolute;inset:0;transform:scale(0.16);transform-origin:top left}</style><div id="videoHolder"><video muted></video></div>')
   win.showInactive()
-  if (process.env.CODEC) {
-    const ts = require('typescript')
-    const source = require('node:fs').readFileSync(path.resolve(__dirname, '../../renderer/lib/videoCodec.ts'), 'utf8')
-    const js = ts.transpile(source, { target: ts.ScriptTarget.ES2022, module: ts.ModuleKind.CommonJS })
-    await win.webContents.executeJavaScript('(function(exports){' + js + '\n})(window)')
-  }
   for (const mode of (process.env.MODES || 'lsfg,xe2,xe4,xe6').split(',')) {
     pixels = undefined
     diagnostics.length = 0
     console.log('Starting', mode, 'renderer', win.webContents.getOSProcessId())
     const fsr = mode === 'xe4' || mode === 'lsfg' || mode === 'intel2'
     const args = JSON.stringify([mode, fsr, !!process.env.LOOPBACK, Number(process.env.HEIGHT || 720),
-      Number(process.env.DURATION || 3200), !!process.env.PAUSE, !!process.env.MOTION, process.env.CODEC])
+      Number(process.env.DURATION || 3200), !!process.env.PAUSE, !!process.env.MOTION])
     const result = await win.webContents.executeJavaScript('(' + stream.toString() + ')(...' + args + ')')
     console.log(mode, result)
-    if (process.env.CODEC) assert.equal(result.negotiated, 'video/' + process.env.CODEC)
     const [white, black] = await pixels
     console.log('Composited light/dark pixels', white, black)
     assert.ok(white > 160 && black < 80)

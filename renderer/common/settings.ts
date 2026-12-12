@@ -1,6 +1,4 @@
 
-import { supportsHevc } from '../lib/videoCodec'
-
 const getSettingsMetas = (t) => {
   const settings = {
     language: [
@@ -178,7 +176,6 @@ const getSettingsMetas = (t) => {
         description: t('codec_hint'),
         data: [
           { value: '', label: 'Auto' },
-          ...(supportsHevc() ? [{ value: 'video/H265', label: 'H.265 / HEVC (β)' }] : []),
           ...(typeof RTCRtpReceiver !== 'undefined' && RTCRtpReceiver.getCapabilities('video')?.codecs.some(
             codec => codec.mimeType.toLowerCase() === 'video/h264' && /profile-level-id=64/i.test(codec.sdpFmtpLine || '')
           ) ? [{ value: 'video/H264-64', label: 'H.264 High' }] : []),

@@ -1,6 +1,6 @@
 {
   "resolution_hint": "1440p é experimental e requer suporte do console ou da nuvem. O painel mostra a resolução recebida.",
-  "codec_hint": "Em dispositivos compatíveis, prefira H.265 mantendo H.264 disponível. Veja o codec negociado no painel.",
+  "codec_hint": "Escolha Auto ou um perfil H.264 preferido. O painel de desempenho mostra o codec negociado.",
   "fg_title": "Geração de quadros",
   "fg_desc": "LSFG usa o Lossless Scaling instalado. Intel XeFG 2× usa o runtime original da Intel. CUDA XeMFG requer GPU NVIDIA e o runtime CUDA do OpenPlayer. Todos funcionam com FSR. A interpolação aumenta a latência e pode gerar artefatos.",
   "fg_rate": "Taxa de quadros do jogo",

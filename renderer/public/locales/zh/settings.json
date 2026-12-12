@@ -1,6 +1,6 @@
 {
   "resolution_hint": "1440p 为实验选项，需要主机或云服务支持。性能面板显示实际收到的分辨率。",
-  "codec_hint": "H.265 仅在本机支持时显示。Xbox 未选择 H.265 时仍可协商 H.264，实际编码见性能面板。",
+  "codec_hint": "选择自动协商或偏好的 H.264 档次。实际编码见性能面板。",
   "fg_title": "帧生成",
   "fg_desc": "LSFG 使用本机 Lossless Scaling。Intel XeFG 2× 使用原版运行库。CUDA XeMFG 需要 NVIDIA 显卡和 OpenPlayer 的 CUDA 运行库。可与基础设置中的 FSR 同时开启。插帧会增加延迟，快速运动时可能出现伪影。",
   "fg_rate": "游戏原始帧率",

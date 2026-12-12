@@ -19,6 +19,6 @@ $env:MOTION = '1'
 node node_modules/electron/cli.js native/video/smoke.cjs
 ```
 
-Set `MODES` to a comma-separated list from `lsfg,intel2,xe2,xe4,xe6`. Set `PAUSE=1` to simulate a loading screen. Set `CODEC=H265` to test HEVC with a capable sender and receiver. The default loopback uses H.264 if available. Set `VULKAN=1` to test the Vulkan path. Renderer codec capabilities can differ between backends.
+Set `MODES` to a comma-separated list from `lsfg,intel2,xe2,xe4,xe6`. Set `PAUSE=1` to simulate a loading screen. The loopback uses H.264 if available. Set `VULKAN=1` to test the Vulkan path.
 
 The XeFG integration uses video frames, flat depth and zero game motion vectors. Motion quality depends on the runtime and scene. A successful local loopback does not establish which codecs a remote Xbox will send.

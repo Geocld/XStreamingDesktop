@@ -50,8 +50,6 @@ The overlay reports the incoming WebRTC frame rate, sampled input, completed out
 
 SDR inputs up to 2560 × 1440 are supported. The experimental 1440p setting requests a higher resolution from Xbox. For Remote Play on Series X|S, select 1440p or 4K UHD in the console's TV & display options and reconnect. The overlay shows the request separately from the received resolution and negotiated codec. The console or cloud service may supply a lower resolution.
 
-**H.265 / HEVC (β)** appears when the WebRTC receiver supports it. This preference retains H.264 as a fallback. Xbox decides which codec to send. On Windows, try disabling Vulkan and restarting if HEVC is missing. Check the performance overlay for the actual codec.
-
 For local Windows x64 development, install the Visual Studio C++ build tools, Windows SDK and Python, then run `npm run build:video` before starting the development server. Windows production builds run this automatically. See [video tests](native/video/README.md).
 
 ## Steam Deck

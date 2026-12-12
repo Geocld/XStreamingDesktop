@@ -1,6 +1,6 @@
 {
   "resolution_hint": "1440p 為實驗選項，需要主機或雲端服務支援。效能面板顯示實際接收的解析度。",
-  "codec_hint": "本機支援時可優先選用 H.265，並保留 H.264。實際編碼請查看效能面板。",
+  "codec_hint": "選擇自動協商或偏好的 H.264 設定檔。實際編碼請查看效能面板。",
   "fg_title": "幀生成",
   "fg_desc": "LSFG 使用本機的 Lossless Scaling。Intel XeFG 2× 使用原版執行庫。CUDA XeMFG 需要 NVIDIA 顯示卡與 OpenPlayer 的 CUDA 執行庫。可搭配基本設定中的 FSR。插幀會增加延遲，快速移動時可能出現殘影。",
   "fg_rate": "遊戲原始幀率",

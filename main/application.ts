@@ -55,6 +55,12 @@ export default class Application {
 
     const settings: any = this._store.get('settings', defaultSettings)
 
+    // Restore Auto for installations that saved the experimental preference.
+    if (settings.codec === 'video/H265') {
+      settings.codec = defaultSettings.codec
+      this._store.set('settings.codec', settings.codec)
+    }
+
     if (settings.use_vulkan) {
       ElectronApp.commandLine.appendSwitch('use-vulkan')
       ElectronApp.commandLine.appendSwitch('enable-features', 'Vulkan,VulkanFromANGLE,DefaultANGLEVulkan,VaapiIgnoreDriverChecks,VaapiVideoDecoder,PlatformHEVCDecoderSupport,CanvasOopRasterization')

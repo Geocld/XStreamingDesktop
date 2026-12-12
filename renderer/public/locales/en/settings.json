@@ -1,6 +1,6 @@
 {
   "resolution_hint": "1440p is experimental and requires console or cloud support. The overlay shows the received resolution.",
-  "codec_hint": "Prefer HEVC on compatible devices while keeping H.264 available. The overlay shows the negotiated codec.",
+  "codec_hint": "Choose Auto or a preferred H.264 profile. The performance overlay shows the negotiated codec.",
   "fg_title": "Frame generation",
   "fg_desc": "LSFG uses your installed Lossless Scaling. Intel XeFG 2× uses the original Intel runtime. CUDA XeMFG requires an NVIDIA GPU and the OpenPlayer CUDA runtime. All work with FSR in Base settings. Interpolation adds latency and can cause motion artifacts.",
   "fg_rate": "Game frame rate",

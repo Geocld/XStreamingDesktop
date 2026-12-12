@@ -17,7 +17,6 @@ async function negotiatedVideo(peer?: RTCPeerConnection) {
     if (report.frameWidth && report.frameHeight) resolution = report.frameWidth + " × " + report.frameHeight;
     const format = stats.get(report.codecId);
     codec = format?.mimeType?.replace(/^video\//i, "") || "";
-    if (codec.toUpperCase() === "H265") codec = "H.265 / HEVC";
     const profile = format?.sdpFmtpLine?.match(/profile-level-id=([0-9a-f]{4})/i)?.[1]?.toLowerCase();
     if (codec.toUpperCase() === "H264" && profile) {
       const name = { "64": "High", "4d": "Main", "42": (parseInt(profile.slice(2), 16) & 0x40)

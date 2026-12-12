@@ -26,7 +26,6 @@ import { useSettings } from "../../context/userContext";
 import { getStaticPaths, makeStaticProperties } from "../../lib/get-static";
 import Ipc from "../../lib/ipc";
 import { configureDimensions } from "../../lib/streamDimensions";
-import { preferHevc } from "../../lib/videoCodec";
 import { DISPLAY_KEY, FSR_DISPLAY_KEY } from "../../common/constans";
 import type {
   NativeGamepadTestControllerSnapshot,
@@ -725,9 +724,7 @@ function Stream() {
       configureDimensions(xPlayer.getChannelProcessor("message"), Number(settings.resolution));
 
       // The codec preference reorders the existing offer, retaining fallbacks.
-      if (settings.codec === 'video/H265') {
-        preferHevc(xPlayer._webrtcClient);
-      } else if (settings.codec?.startsWith("video/H264-")) {
+      if (settings.codec?.startsWith("video/H264-")) {
         const [mimeType, profile] = settings.codec.split("-");
         xPlayer.setCodecPreferences(mimeType, { profiles: [profile] });
       }

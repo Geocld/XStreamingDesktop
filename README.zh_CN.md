@@ -54,7 +54,7 @@ XStreaming 是一款开源的 Xbox/云游戏串流移动端客户端，借鉴了
 
 插帧在独立进程 `video-worker.exe` 中运行。游戏加载时若视频中断，播放器会暂时显示原视频，有新画面时自动恢复插帧。进程异常退出或超时会触发重试，短时间内反复失败则保留原视频。可在应用数据目录的 `video-errors.log` 中查看记录。
 
-WebRTC 支持接收 H.265 时，编码设置会提供「H.265 / HEVC (β)」。选择后仍保留 H.264，实际编码由 Xbox 协商决定。如果没有该选项，可尝试关闭 Vulkan 并重启应用。两种 XeFG 模式都只加载经过哈希校验的指定版本。
+两种 XeFG 模式都只加载经过哈希校验的指定版本。
 
 Windows x64 本地开发需要 Visual Studio C++ 构建工具、Windows SDK 和 Python。启动开发服务器前执行 `npm run build:video`，正式构建会自动执行。详见[视频测试说明](native/video/README.md)。
 
