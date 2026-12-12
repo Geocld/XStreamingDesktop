@@ -1,4 +1,10 @@
 {
+  "resolution_hint": "1440p is experimental and requires console or cloud support. The overlay shows the received resolution.",
+  "codec_hint": "Prefer HEVC on compatible devices while keeping H.264 available. The overlay shows the negotiated codec.",
+  "fg_title": "Frame generation",
+  "fg_desc": "LSFG uses your installed Lossless Scaling. Intel XeFG 2× uses the original Intel runtime. CUDA XeMFG requires an NVIDIA GPU and the OpenPlayer CUDA runtime. All work with FSR in Base settings. Interpolation adds latency and can cause motion artifacts.",
+  "fg_rate": "Game frame rate",
+  "fg_rate_desc": "Choose the game’s original FPS. Select 30 for a 30 FPS game even on a 60 FPS stream. Display refresh rate and GPU speed limit visible FPS.",
   "Settings": "Settings",
   "The option has been saved. A restart is required for it to take effect. Would you like to restart now?": "The option has been saved. A restart is required for it to take effect. Would you like to restart now?",
   "Restart": "Restart",

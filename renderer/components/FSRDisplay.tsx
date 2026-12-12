@@ -46,16 +46,12 @@ function FSRDisplay(props) {
       ...prevOptions,
       ...DEFAULT_OPTIONS,
     }));
-    handleValueChange();
+    props.onValueChange?.(DEFAULT_OPTIONS);
   };
 
   const handleConfirm = () => {
     window.localStorage.setItem(FSR_DISPLAY_KEY, JSON.stringify(options));
     props.onClose && props.onClose();
-  };
-
-  const handleValueChange = () => {
-    props.onValueChange && props.onValueChange(options);
   };
 
   return (
@@ -76,7 +72,7 @@ function FSRDisplay(props) {
                   ...prevOptions,
                   sharpness: value,
                 }));
-                handleValueChange();
+                props.onValueChange?.({ ...options, sharpness: value });
               }}
             />
 

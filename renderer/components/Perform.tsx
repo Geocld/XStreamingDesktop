@@ -2,6 +2,32 @@ import { useState, useEffect } from "react";
 import { useTranslation } from "next-i18next";
 import { useSettings } from "../context/userContext";
 
+type FrameRates = { engine: string, input: number, output: number, display: number }
+
+function frameRates(): FrameRates | undefined {
+  const raw = document.getElementById("video-effects")?.dataset.rates;
+  return raw ? JSON.parse(raw) : undefined;
+}
+
+async function negotiatedVideo(peer?: RTCPeerConnection) {
+  const stats = await peer?.getStats();
+  let codec = "", resolution = "";
+  stats?.forEach((report) => {
+    if (report.type !== "inbound-rtp" || report.kind !== "video") return;
+    if (report.frameWidth && report.frameHeight) resolution = report.frameWidth + " × " + report.frameHeight;
+    const format = stats.get(report.codecId);
+    codec = format?.mimeType?.replace(/^video\//i, "") || "";
+    if (codec.toUpperCase() === "H265") codec = "H.265 / HEVC";
+    const profile = format?.sdpFmtpLine?.match(/profile-level-id=([0-9a-f]{4})/i)?.[1]?.toLowerCase();
+    if (codec.toUpperCase() === "H264" && profile) {
+      const name = { "64": "High", "4d": "Main", "42": (parseInt(profile.slice(2), 16) & 0x40)
+        ? "Constrained Baseline" : "Baseline" }[profile.slice(0, 2)];
+      if (name) codec = "H.264 " + name;
+    }
+  });
+  return { codec, resolution };
+}
+
 function Perform({ xPlayer, connectState }) {
   const { t } = useTranslation('cloud');
   const { settings } = useSettings();
@@ -14,21 +40,24 @@ function Perform({ xPlayer, connectState }) {
       setIslight(true)
     }
 
-    let perfInterval;
-    if (!perfInterval) {
-      perfInterval = setInterval(() => {
-        if (xPlayer && connectState === "connected")
-          xPlayer.getStreamState &&
-            xPlayer.getStreamState().then((perf) => {
-              setPerformance(perf);
-            });
-      }, 2000);
-    }
-
+    if (!xPlayer?.getStreamState || connectState !== "connected") return;
+    let disposed = false;
+    const update = async () => {
+      const [perf, video] = await Promise.all([
+        xPlayer.getStreamState(),
+        negotiatedVideo(xPlayer._webrtcClient).catch(() => undefined),
+      ]);
+      if (!disposed) setPerformance({
+        ...perf, effects: frameRates(), effectState: document.documentElement.dataset.frameGeneration,
+        codec: video?.codec, resolution: video?.resolution || perf.resolution,
+      });
+    };
+    const refresh = () => update().catch(() => { /* peer disconnected */ });
+    refresh();
+    const perfInterval = setInterval(refresh, 2000);
     return () => {
-      if (perfInterval) {
-        clearInterval(perfInterval);
-      }
+      disposed = true;
+      clearInterval(perfInterval);
     };
   }, [xPlayer, connectState]);
 
@@ -39,6 +68,21 @@ function Perform({ xPlayer, connectState }) {
       resolutionText = resolutionText + '(HQ)';
     }
   }
+
+  const rates: FrameRates = performance.effects;
+  const details = [
+    Number(settings.resolution) === 1440 && t("resolution_target", { height: 1440 }),
+    performance.codec,
+    t("fg_stream") + " " + (performance.fps ?? "--"),
+    !rates && performance.effectState === 'waiting' && t('fg_waiting'),
+    !rates && performance.effectState === 'fallback' && t('fg_fallback'),
+    ...(rates ? [
+      rates.engine,
+      t("fg_input") + " " + rates.input,
+      t("fg_output") + " " + rates.output,
+      t("fg_display") + " " + rates.display,
+    ] : []),
+  ].filter(Boolean);
 
   return (
     <>
@@ -55,9 +99,7 @@ function Perform({ xPlayer, connectState }) {
               <span className="text-xs">
                 {t("JIT")}: {performance.jit || "--"} | &nbsp;
               </span>
-              <span className="text-xs">
-                {t("FPS")}: {performance.fps || "--"} | &nbsp;
-              </span>
+              {details.map(line => <span key={line} className="text-xs whitespace-nowrap">{line} | &nbsp;</span>)}
               <span className="text-xs">
                 {t("FD")}: {performance.fl || "--"} | &nbsp;
               </span>
@@ -83,9 +125,7 @@ function Perform({ xPlayer, connectState }) {
             <div className="px-1 text-sm">
               {t("JIT")}: {performance.jit || "--"}
             </div>
-            <div className="px-1 text-sm">
-              {t("FPS")}: {performance.fps || "--"}
-            </div>
+            {details.map(line => <div key={line} className="px-1 text-sm">{line}</div>)}
             <div className="px-1 text-sm">
               {t("FD")}: {performance.fl || "--"}
             </div>

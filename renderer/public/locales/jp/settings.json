@@ -1,4 +1,10 @@
 {
+  "resolution_hint": "1440p は試験的な設定で、本体またはクラウドの対応が必要です。実際の解像度はパフォーマンス表示で確認できます。",
+  "codec_hint": "対応端末では H.265 を優先し、H.264 も利用できます。実際のコーデックはパフォーマンス表示で確認できます。",
+  "fg_title": "フレーム生成",
+  "fg_desc": "LSFG はインストール済みの Lossless Scaling を使用します。Intel XeFG 2× は Intel 純正のランタイムを使用します。CUDA XeMFG には NVIDIA GPU と OpenPlayer の CUDA ランタイムが必要です。FSR と併用できます。遅延や映像の乱れが発生する場合があります。",
+  "fg_rate": "ゲームのフレームレート",
+  "fg_rate_desc": "ゲーム本来の FPS を選択します。30 FPS のゲームでは配信が 60 FPS でも 30 を選択してください。表示速度はモニターと GPU に依存します。",
   "Settings": "Settings",
   "The option has been saved. A restart is required for it to take effect. Would you like to restart now?": "The option has been saved. A restart is required for it to take effect. Would you like to restart now?",
   "Restart": "Restart",

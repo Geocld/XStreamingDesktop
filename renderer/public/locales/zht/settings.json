@@ -1,4 +1,10 @@
 {
+  "resolution_hint": "1440p 為實驗選項，需要主機或雲端服務支援。效能面板顯示實際接收的解析度。",
+  "codec_hint": "本機支援時可優先選用 H.265，並保留 H.264。實際編碼請查看效能面板。",
+  "fg_title": "幀生成",
+  "fg_desc": "LSFG 使用本機的 Lossless Scaling。Intel XeFG 2× 使用原版執行庫。CUDA XeMFG 需要 NVIDIA 顯示卡與 OpenPlayer 的 CUDA 執行庫。可搭配基本設定中的 FSR。插幀會增加延遲，快速移動時可能出現殘影。",
+  "fg_rate": "遊戲原始幀率",
+  "fg_rate_desc": "請依遊戲實際幀率選擇。30 幀遊戲即使串流顯示 60 FPS，也應選 30 FPS。顯示幀率受螢幕更新率與 GPU 效能限制。",
   "Settings": "設置",
   "The option has been saved. A restart is required for it to take effect. Would you like to restart now?": "設置已保存，該選項需要重啟生效，是否立即重啟應用？",
   "Restart": "重啟",

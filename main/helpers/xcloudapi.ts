@@ -301,17 +301,15 @@ export default class xCloudApi {
     return this.get("/v5/sessions/" + this._type + "/" + sessionId, "DELETE");
   }
 
-  startStream(target: string) {
-    this.isStoped = false;
-    const settings: any = this._application._store.get(
-      "settings",
-      defaultSettings
-    );
+  // Match the Android client's TV device profile for the experimental mode.
+  // Device display capabilities and the 2560x1440 video request are separate.
+  private streamDevice(resolution: number) {
+    const qhd = resolution === 1440;
     let osName = 'android';
 
-    if (settings.resolution == 1080) {
+    if (resolution === 1080) {
       osName = 'windows';
-    } else if (settings.resolution === 1081) { // 1080 HQ
+    } else if (qhd || resolution === 1081) { // TV profile
       osName = "tizen";
     }
 
@@ -320,8 +318,8 @@ export default class xCloudApi {
         env: {
           clientAppId: "www.xbox.com",
           clientAppType: "browser",
-          clientAppVersion: "26.1.97",
-          clientSdkVersion: "10.3.7",
+          clientAppVersion: qhd ? "29.9.35" : "26.1.97",
+          clientSdkVersion: qhd ? "10.6.8" : "10.3.7",
           httpEnvironment: "prod",
           sdkInstallId: "",
         },
@@ -331,6 +329,7 @@ export default class xCloudApi {
           make: "Microsoft",
           model: "unknown",
           sdktype: "web",
+          platformType: qhd ? "desktop" : undefined,
         },
         os: {
           name: osName,
@@ -339,8 +338,8 @@ export default class xCloudApi {
         },
         displayInfo: {
           dimensions: {
-            widthInPixels: 1920,
-            heightInPixels: 1080,
+            widthInPixels: qhd ? 4096 : 1920,
+            heightInPixels: qhd ? 2160 : 1080,
           },
           pixelDensity: {
             dpiX: 1,
@@ -348,11 +347,21 @@ export default class xCloudApi {
           },
         },
         browser: {
-          browserName: "chrome",
-          browserVersion: "130.0",
+          browserName: qhd ? "edge" : "chrome",
+          browserVersion: qhd ? "140.0.3485.66" : "130.0",
         },
       },
     });
+    return { osName, deviceInfo };
+  }
+
+  startStream(target: string) {
+    this.isStoped = false;
+    const settings: any = this._application._store.get(
+      "settings",
+      defaultSettings
+    );
+    const { osName, deviceInfo } = this.streamDevice(Number(settings.resolution));
 
     const postData = {
       titleId: this._type === "cloud" ? target : "",
@@ -725,52 +734,7 @@ export default class xCloudApi {
       "settings",
       defaultSettings
     );
-    let osName = 'android';
-
-    if (settings.resolution == 1080) {
-      osName = 'windows';
-    } else if (settings.resolution === 1081) { // 1080 HQ
-      osName = "tizen";
-    }
-
-    const deviceInfo = JSON.stringify({
-      appInfo: {
-        env: {
-          clientAppId: "www.xbox.com",
-          clientAppType: "browser",
-          clientAppVersion: "26.1.97",
-          clientSdkVersion: "10.3.7",
-          httpEnvironment: "prod",
-          sdkInstallId: "",
-        },
-      },
-      dev: {
-        hw: {
-          make: "Microsoft",
-          model: "unknown",
-          sdktype: "web",
-        },
-        os: {
-          name: osName,
-          ver: "22631.2715",
-          platform: "desktop",
-        },
-        displayInfo: {
-          dimensions: {
-            widthInPixels: 1920,
-            heightInPixels: 1080,
-          },
-          pixelDensity: {
-            dpiX: 1,
-            dpiY: 1,
-          },
-        },
-        browser: {
-          browserName: "chrome",
-          browserVersion: "130.0",
-        },
-      },
-    });
+    const { deviceInfo } = this.streamDevice(Number(settings.resolution));
 
     const postData = { titleIds: [xboxTitleId], titleIdType: "xboxTitleId" };
 

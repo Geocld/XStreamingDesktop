@@ -1,4 +1,6 @@
-import { app as ElectronApp, BrowserWindow, dialog, powerSaveBlocker } from "electron";
+import { app as ElectronApp, BrowserWindow, dialog, powerSaveBlocker, ipcMain } from "electron";
+import { appendFile } from 'node:fs'
+import { join } from 'node:path'
 import serve from "electron-serve";
 import Store from "electron-store";
 import Debug from "debug";
@@ -75,6 +77,11 @@ export default class Application {
     this.loadApplicationDefaults();
 
     this._ipc = new Ipc(this);
+    ipcMain.on('video-effects-error', (event, mode, error) => {
+      if (event.sender === this._mainWindow?.webContents && typeof error === 'string') {
+        this.logVideoFailure(`${mode} ${error.slice(0, 160)}`)
+      }
+    })
     this._authentication = new Authentication(this);
     this._msalAuthentication = new MsalAuthentication(this);
     this._discordRpc = new DiscordRpcHelper();
@@ -298,6 +305,11 @@ export default class Application {
       });
   }
 
+  private logVideoFailure(detail: string) {
+    const log = join(ElectronApp.getPath('userData'), 'video-errors.log')
+    appendFile(log, new Date().toISOString() + ' ' + detail.replace(/[\r\n]/g, ' ') + '\n', () => {})
+  }
+
   openMainWindow() {
     this.log(
       "electron",
@@ -370,6 +382,24 @@ export default class Application {
 
 
     const locale = settings.locale || 'en'
+
+    // Never reload the previous streaming URL after a renderer crash. A new
+    // connection must be initiated by the player, with the old session closed.
+    const win = this._mainWindow as BrowserWindow
+    let lastRecovery = 0
+    win.webContents.on('render-process-gone', (_, details) => {
+      if (this._isQuitting || win.isDestroyed() || details.reason === 'clean-exit') return
+      this.logVideoFailure(`renderer ${details.reason} exit=${details.exitCode}`)
+      const channel = this._ipc._channels.streaming
+      for (const sessionId of Object.keys(channel._streamManager._sessions)) {
+        channel.stopStream({ sessionId }).catch(() => this.logVideoFailure('session cleanup failed'))
+      }
+      if (Date.now() - lastRecovery < 30000) return
+      lastRecovery = Date.now()
+      this._startupFlags.autoConnect = ''
+      const base = this._isProduction && !this._isCi ? 'app://.' : 'http://localhost:' + (process.argv[2] || 3000)
+      win.loadURL(`${base}/${locale}/home`).catch(() => this.logVideoFailure('home reload failed'))
+    })
 
     if (this._isProduction === true && this._isCi === false) {
       this._mainWindow.loadURL(`app://./${locale}/home`);

@@ -36,6 +36,24 @@ If you are looking for an Android Xbox streaming application, you can use [XStre
 <img src="https://raw.githubusercontent.com/Geocld/XStreaming-desktop/main/images/xcloud2.jpg" />
 <img src="https://raw.githubusercontent.com/Geocld/XStreaming-desktop/main/images/settings.jpg" />
 
+## Windows video effects
+
+In **Settings → Streaming**, select frame generation and the game's original frame rate before starting a home or cloud session. Use 30 FPS for a 30 FPS game carried in a 60 FPS stream. Sampling uses media timestamps. Frame generation defaults to off. Enable FSR in the base settings for spatial upscaling and sharpening after interpolation.
+
+- **LSFG 2×** uses Direct3D 11 and the locally installed `%ProgramFiles(x86)%\Steam\steamapps\common\Lossless Scaling\Lossless.dll` (tested with 3.2.2). Override the file with `XSTREAMING_LSFG_DLL`.
+- **Intel XeFG 2×** uses the original Intel `libxess_fg.dll` 1.3.1.78 and `libxell.dll` 1.3.2.10 with a compatible Direct3D 12 GPU. Set `XSTREAMING_INTEL_XEFG_DIR` to the folder containing the pair. The player also checks `%APPDATA%\xstreaming\video-runtimes\xefg` and the Win64 folder of ARC Raiders in Steam libraries. Only the tested binary pair is accepted.
+- **CUDA XeMFG 2×, 4× and 6×** require an NVIDIA GPU, Direct3D 12 and the [OpenPlayer CUDA runtime pair](https://github.com/AreChen/OpenPlayer/blob/main/docs/plugins/native-sdk.md#cuda-xemfg-frame-generation-on-windows-x64) in `%APPDATA%\dev.openplayer.app\storage\video-runtimes\xefg`. Override the folder with `XSTREAMING_XEFG_DIR`.
+
+Install the runtime separately. A dedicated `video-worker.exe` runs the interpolation engine. Generation resumes when video returns after a loading screen. The player retries a stalled or crashed worker, keeps the original video visible on repeated failures and records diagnostics in `video-errors.log` in the application data directory.
+
+The overlay reports the incoming WebRTC frame rate, sampled input, completed output including originals, and canvas draws per second. A 60 FPS stream carrying a 30 FPS game can show roughly 30 → 120 → 60 at 4× on a 60 Hz display. Sampling follows your setting and cannot measure the game's internal render rate. Canvas draws are an application measurement. Display hardware and the compositor can drop additional frames. Interpolation can add latency and motion artifacts.
+
+SDR inputs up to 2560 × 1440 are supported. The experimental 1440p setting requests a higher resolution from Xbox. For Remote Play on Series X|S, select 1440p or 4K UHD in the console's TV & display options and reconnect. The overlay shows the request separately from the received resolution and negotiated codec. The console or cloud service may supply a lower resolution.
+
+**H.265 / HEVC (β)** appears when the WebRTC receiver supports it. This preference retains H.264 as a fallback. Xbox decides which codec to send. On Windows, try disabling Vulkan and restarting if HEVC is missing. Check the performance overlay for the actual codec.
+
+For local Windows x64 development, install the Visual Studio C++ build tools, Windows SDK and Python, then run `npm run build:video` before starting the development server. Windows production builds run this automatically. See [video tests](native/video/README.md).
+
 ## Steam Deck
 
 ### Installing from Flathub
@@ -66,6 +84,8 @@ Install dependencies:
 ```
 yarn
 ```
+
+For Windows x64 video effects, install Python and the Visual Studio C++ desktop workload and run `npm run build:video` before development. Windows production builds run this step automatically. Use `node native/video/test.cjs` for moving-edge tests (optionally pass `lsfg` or `xe`). After compiling the preload, run `npx electron native/video/smoke.cjs` for a synthetic stream test.
 
 Run development build:
 

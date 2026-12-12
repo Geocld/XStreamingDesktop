@@ -60,6 +60,15 @@ div#videoHolder video {
   z-index: 98;
 }
 
+#video-effects {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  background: black;
+  pointer-events: none;
+  z-index: 99;
+}
+
 div#canvas-container {
   height: 100%;
   position: fixed;

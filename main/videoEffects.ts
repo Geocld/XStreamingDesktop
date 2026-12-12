@@ -1,0 +1,347 @@
+import { existsSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import type {} from 'electron'
+import { ipcRenderer } from 'electron'
+
+import { createFsr } from './fsr'
+
+declare const __non_webpack_require__: NodeRequire
+declare const MediaStreamTrackProcessor: new (options: { track: MediaStreamTrack, maxBufferSize: number }) => {
+    readable: ReadableStream<VideoFrame>
+}
+
+interface Generator {
+    (): void
+    produced(): number
+    (pixels: ArrayBuffer): number
+    (path: string, width: number, height: number, source: ArrayBuffer, midpoint: ArrayBuffer,
+        reset: boolean, xeFactor: number, fps: number, intel: boolean): Promise<boolean>
+}
+
+type Frame = { pixels: ArrayBuffer, width: number, height: number }
+type Status = 'active' | 'missing' | 'failed'
+type Options = { mode: string, fps: number, fsr: boolean, sharpness: number }
+let stopSession: (() => void) | undefined
+let sharpness = 2
+
+function runtimePath(mode: string) {
+    const steam = join(process.env['ProgramFiles(x86)'] || 'C:\\Program Files (x86)', 'Steam')
+    if (mode === 'lsfg') {
+        return process.env.XSTREAMING_LSFG_DLL ||
+            join(steam, 'steamapps', 'common', 'Lossless Scaling', 'Lossless.dll')
+    }
+    if (mode !== 'intel2') {
+        return process.env.XSTREAMING_XEFG_DIR ||
+            join(process.env.APPDATA, 'dev.openplayer.app', 'storage', 'video-runtimes', 'xefg')
+    }
+    if (process.env.XSTREAMING_INTEL_XEFG_DIR) return process.env.XSTREAMING_INTEL_XEFG_DIR
+    const local = join(process.env.APPDATA, 'xstreaming', 'video-runtimes', 'xefg')
+    if (existsSync(join(local, 'libxess_fg.dll'))) return local
+    // Inspect only Steam's registered libraries and the known game directory.
+    // The worker validates both DLL digests before using this runtime.
+    try {
+        const vdf = readFileSync(join(steam, 'steamapps', 'libraryfolders.vdf'), 'utf8')
+        for (const match of vdf.matchAll(/"path"\s+"([A-Za-z]:\\[^"]+)"/g)) {
+            const root = match[1].replace(/\\\\/g, '\\')
+            const dir = join(root, 'steamapps', 'common', 'Arc Raiders', 'PioneerGame', 'Binaries', 'Win64')
+            if (existsSync(join(dir, 'libxess_fg.dll')) && existsSync(join(dir, 'libxell.dll'))) return dir
+        }
+    } catch { /* Steam is optional */ }
+    return local
+}
+
+export function setSharpness(value: number) {
+    if (Number.isFinite(value)) sharpness = Math.max(0, Math.min(10, value))
+}
+
+// Everything from the video callback through presentation stays in the
+// isolated preload world. No handles, paths or pixels cross contextBridge.
+export function startFrameGeneration(options: Options, report: (status: Status) => void) {
+    stopSession?.()
+    const { mode, fsr } = options
+    if (!['lsfg', 'intel2', 'xe2', 'xe4', 'xe6'].includes(mode)) return
+    const state = document.documentElement.dataset
+    state.frameGeneration = 'waiting'
+    const intel = mode === 'intel2'
+    const xe = mode === 'lsfg' ? 0 : intel ? 2 : Number(mode.slice(2))
+    const fps = options.fps === 60 ? 60 : 30
+    const frameTime = 1000 / (fps * (xe || 2))
+    setSharpness(options.sharpness)
+    const runtime = runtimePath(mode)
+    const files = xe ? ['libxell.dll', 'libxess_fg.dll'].map(name => join(runtime, name)) : [runtime]
+    if (!files.every(file => existsSync(file))) {
+        state.frameGeneration = 'fallback'
+        report('missing')
+        return
+    }
+
+    const canvas = document.createElement('canvas')
+    canvas.id = 'video-effects'
+    const context = fsr ? null : canvas.getContext('2d', { alpha: false })
+    let upscaler: ReturnType<typeof createFsr>
+    let generate: Generator
+    let video: HTMLVideoElement
+    let stopped = false, busy = false, announced = false
+    let reader: ReadableStreamDefaultReader<VideoFrame> | undefined
+    let epoch = 0, lastInput = 0, lastRestart = -Infinity
+    let retryAt = 0, useVideoCallback = false
+    let animation = 0, callback = 0
+    let lastSource = -Infinity, lastDisplay = -Infinity
+    let lastResult = performance.now(), since = lastResult
+    let displayed = 0, accepted = 0, baseline = 0
+    const engine = intel ? 'Intel XeFG 2×' : xe ? 'CUDA XeMFG ' + xe + '×' : 'LSFG 2×'
+    let xeOutput: Frame
+    let xeReady = false
+    const pending: Frame[] = []
+    const pool: ArrayBuffer[] = []
+
+    function detachVideo() {
+        ++epoch
+        busy = false
+        video?.cancelVideoFrameCallback(callback)
+        reader?.cancel().catch(() => {})
+        reader = undefined
+        video = undefined
+        canvas.remove()
+        delete canvas.dataset.rates
+        xeOutput = undefined
+        xeReady = false
+        pending.length = 0
+        pool.length = 0
+        lastSource = lastDisplay = -Infinity
+        generate?.()
+    }
+
+    function stop() {
+        if (stopped) return
+        stopped = true
+        cancelAnimationFrame(animation)
+        detachVideo()
+        upscaler?.dispose()
+        delete state.frameGeneration
+        window.removeEventListener('pagehide', stop)
+        stopSession = undefined
+    }
+
+    function fail(error: unknown) {
+        if (stopped) return
+        console.warn('Frame generation unavailable', error)
+        ipcRenderer.send('video-effects-error', mode, String(error).slice(0, 160))
+        stop()
+        state.frameGeneration = 'fallback'
+        report('failed')
+    }
+
+    function recover(reason: string, inputPaused: boolean) {
+        const now = performance.now()
+        // Loading screens can stop delivering decoded frames indefinitely.
+        // Only repeated engine failures should disable generation for the session.
+        if (!inputPaused && now - lastRestart < 15000) return fail(reason)
+        if (!inputPaused) lastRestart = now
+        ipcRenderer.send('video-effects-error', mode,
+            reason + ' inputAge=' + Math.round(now - lastInput) + 'ms busy=' + busy + ' retry')
+        detachVideo()
+        state.frameGeneration = 'waiting'
+        lastInput = 0
+        lastResult = now
+        retryAt = now + (inputPaused ? 0 : 350)
+    }
+
+    function buffer(bytes: number) {
+        const item = pool.pop()
+        return item?.byteLength === bytes ? item : new ArrayBuffer(bytes)
+    }
+
+    function onVideoFrame(_: number, metadata: VideoFrameCallbackMetadata) {
+        if (stopped || !video) return
+        callback = video.requestVideoFrameCallback(onVideoFrame)
+        if (!busy && !document.hidden) capture(metadata.mediaTime * 1000)
+    }
+
+    // Read WebRTC frames independently of compositor visibility. Keep only
+    // the newest frame while the worker is busy, without stopping the track.
+    async function readTrack(track: MediaStreamTrack, id: number) {
+        try {
+            const source = new MediaStreamTrackProcessor({ track, maxBufferSize: 1 })
+            const current = reader = source.readable.getReader()
+            while (id === epoch) {
+                const { value, done } = await current.read()
+                if (done) break
+                if (id !== epoch) { value.close(); return }
+                await capture(value.timestamp / 1000, value)
+            }
+        } catch (error) {
+            if (id === epoch) console.warn('Switching to video callbacks', error)
+        }
+        if (id === epoch) {
+            useVideoCallback = true
+            recover('Track reader ended', true)
+        }
+    }
+
+    async function capture(time: number, decoded?: VideoFrame) {
+        const id = epoch
+        lastInput = performance.now()
+        if (lastSource === -Infinity) lastResult = lastInput
+        const gap = time - lastSource
+        // Sample 30 fps games transported as repeated 60 Hz frames on the
+        // media timeline, independent of the monitor's refresh rate.
+        if (busy || document.hidden || (gap >= 0 && gap < 750 / fps)) {
+            decoded?.close()
+            return
+        }
+        busy = true
+        lastSource = time
+        try {
+            const frame = decoded || new VideoFrame(video)
+            const { width, height } = frame.visibleRect
+            const bytes = width * height * 4
+            const source = buffer(bytes)
+            try {
+                await frame.copyTo(source, { format: 'RGBA' })
+            } finally {
+                frame.close()
+            }
+            if (id !== epoch) return
+            const midpoint = xe ? source : buffer(bytes)
+            const valid = await generate(runtime, width, height, source, midpoint, gap > 80 || gap < 0, xe, fps, intel)
+            if (id !== epoch) return
+            accepted++
+            if (xe) {
+                // XeMFG presents asynchronously, including the source frames.
+                pool.push(source)
+                if (xeOutput?.width !== width || xeOutput.height !== height) {
+                    xeOutput = { width, height, pixels: buffer(bytes) }
+                    xeReady = false
+                }
+                xeReady ||= valid
+            } else {
+                // Bound latency to one pair, even on an overloaded display.
+                if (pending.length >= 2 || !valid) {
+                    for (const frame of pending) pool.push(frame.pixels)
+                    pending.length = 0
+                }
+                if (valid) pending.push({ pixels: midpoint, width, height })
+                else pool.push(midpoint)
+                pending.push({ pixels: source, width, height })
+            }
+        } catch (error) {
+            if (id !== epoch) return
+            if (/Video worker (exited|timeout)/.test(String(error))) recover(String(error), false)
+            else if (decoded && !announced) {
+                useVideoCallback = true
+                recover('Track capture failed', true)
+            } else fail(error)
+        } finally {
+            if (id === epoch) busy = false
+        }
+    }
+
+    function draw({ pixels, width, height }: Frame) {
+        if (canvas.style.width !== video.style.width) canvas.style.width = video.style.width
+        if (canvas.style.height !== video.style.height) canvas.style.height = video.style.height
+        if (canvas.style.objectFit !== video.style.objectFit) canvas.style.objectFit = video.style.objectFit
+        if (upscaler) {
+            upscaler.draw(pixels, width, height, video, sharpness)
+        } else {
+            if (width !== canvas.width || height !== canvas.height) {
+                canvas.width = width
+                canvas.height = height
+            }
+            context.putImageData(new ImageData(new Uint8ClampedArray(pixels), width, height), 0, 0)
+        }
+    }
+
+    function resetCounters(now: number) {
+        since = now
+        displayed = accepted = 0
+        baseline = generate.produced()
+    }
+
+    // Count completed native outputs before the display drops surplus frames.
+    // Never infer output from the selected multiplier or from the monitor Hz.
+    function recordRates(now: number) {
+        const elapsed = now - since
+        if (elapsed < 1000) return
+        const total = generate.produced()
+        if (total >= baseline) {
+            const rate = (count: number) => Math.round(count * 1000 / elapsed)
+            canvas.dataset.rates = JSON.stringify({
+                engine, input: rate(accepted), output: rate(total - baseline), display: rate(displayed),
+            })
+        }
+        since = now
+        baseline = total
+        displayed = accepted = 0
+    }
+
+    function present(now: number) {
+        if (stopped) return
+        animation = requestAnimationFrame(present)
+        if (!video) {
+            if (now < retryAt) return
+            video = document.querySelector<HTMLVideoElement>('#videoHolder video')
+            if (!video) return
+            lastResult = now
+            const track = video.srcObject instanceof MediaStream && video.srcObject.getVideoTracks()[0]
+            if (track && !useVideoCallback && typeof MediaStreamTrackProcessor !== 'undefined') {
+                readTrack(track, epoch)
+            } else callback = video.requestVideoFrameCallback(onVideoFrame)
+            return
+        }
+        if (!video.isConnected) return recover('Video replaced', true)
+        if (document.hidden) {
+            lastResult = now
+            resetCounters(now)
+            return
+        }
+        if (now - lastResult > (canvas.isConnected ? 1500 : 15000)) {
+            const paused = !busy && now - lastInput > 1000
+            if (!lastInput && !canvas.isConnected) {
+                if (!reader) return
+                useVideoCallback = true
+            }
+            return recover(paused ? 'Input paused' : 'Output stalled', paused)
+        }
+        if (now - lastDisplay < frameTime - 1) return
+        try {
+            const frame = xe ? xeOutput : pending.shift()
+            if (!frame || (xe && (!xeReady || !generate(frame.pixels)))) return
+            draw(frame)
+            if (!xe) pool.push(frame.pixels)
+            if (!canvas.isConnected && (xe || pending.length)) {
+                video.after(canvas)
+                resetCounters(now)
+                state.frameGeneration = 'active'
+                if (!announced) report('active')
+                announced = true
+            }
+        } catch (error) {
+            return fail(error)
+        }
+        lastResult = now
+        lastDisplay = Math.max(now - frameTime / 2, Math.min(now, lastDisplay + frameTime))
+        displayed++
+        if (canvas.isConnected) recordRates(now)
+    }
+
+    stopSession = stop
+    try {
+        canvas.addEventListener('webglcontextlost', () => fail('WebGL context lost'), { once: true })
+        if (fsr) upscaler = createFsr(canvas)
+        else if (!context) throw new Error('Canvas unavailable')
+        const binary = 'build/Release/effects.node'
+        const packaged = join(process.resourcesPath, 'video', binary)
+        generate = __non_webpack_require__(existsSync(packaged)
+            ? packaged : join(__dirname, '../native/video', binary))
+        window.addEventListener('pagehide', stop)
+        animation = requestAnimationFrame(present)
+    } catch (error) {
+        fail(error)
+    }
+}
+
+export function stopFrameGeneration() {
+    stopSession?.()
+    delete document.documentElement.dataset.frameGeneration
+}

@@ -36,6 +36,14 @@ dmg:
 
 # Windows configuration
 win:
+  extraResources:
+    - from: native/video
+      to: video
+      filter:
+        - build/Release/effects.node
+        - build/Release/video-worker.exe
+        - LICENSE-lsfg-vk.md
+        - LICENSE-OpenPlayer
   # icon: "src/app/assets/images/icon.ico"
   target:
     - "zip"
