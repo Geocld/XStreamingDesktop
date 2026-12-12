@@ -1,4 +1,7 @@
-import { app as ElectronApp, BrowserWindow, dialog, powerSaveBlocker } from "electron";
+import { app as ElectronApp, BrowserWindow, dialog, powerSaveBlocker, ipcMain } from "electron";
+import { appendFile } from 'node:fs'
+import { join } from 'node:path'
+import { defaultRuntime, inspectRuntime, type Engine, type RuntimeInfo } from './videoRuntimes'
 import serve from "electron-serve";
 import Store from "electron-store";
 import Debug from "debug";
@@ -7,6 +10,7 @@ import Authentication from "./authentication";
 import MsalAuthentication from "./MsalAuthentication";
 import Ipc from "./ipc";
 import { defaultSettings } from '../renderer/context/userContext.defaults'
+import { frameGenerator } from '../shared/frameGeneration'
 import DiscordRpcHelper from './helpers/discordrpc'
 
 import xboxWebApi from "xbox-webapi";
@@ -53,6 +57,18 @@ export default class Application {
 
     const settings: any = this._store.get('settings', defaultSettings)
 
+    // Retired experimental modes must not activate a different engine on upgrade.
+    if (settings.frame_generation && settings.frame_generation !== 'off' && !frameGenerator(settings.frame_generation)) {
+      settings.frame_generation = 'off'
+      this._store.set('settings.frame_generation', 'off')
+    }
+
+    // Restore Auto for installations that saved the experimental preference.
+    if (settings.codec === 'video/H265') {
+      settings.codec = defaultSettings.codec
+      this._store.set('settings.codec', settings.codec)
+    }
+
     if (settings.use_vulkan) {
       ElectronApp.commandLine.appendSwitch('use-vulkan')
       ElectronApp.commandLine.appendSwitch('enable-features', 'Vulkan,VulkanFromANGLE,DefaultANGLEVulkan,VaapiIgnoreDriverChecks,VaapiVideoDecoder,PlatformHEVCDecoderSupport,CanvasOopRasterization')
@@ -75,6 +91,36 @@ export default class Application {
     this.loadApplicationDefaults();
 
     this._ipc = new Ipc(this);
+    if (this._isWindows) ipcMain.handle('video-runtime', async (event, action, key: Engine): Promise<RuntimeInfo> => {
+      const win: BrowserWindow = this._mainWindow
+      if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame ||
+          !['lsfg', 'intel', 'cuda'].includes(key) || !['check', 'choose', 'reset'].includes(action))
+        throw new Error('Invalid video runtime request')
+      const url = new URL(event.senderFrame.url)
+      if (url.protocol !== 'app:' && !((!this._isProduction || this._isCi) && url.hostname === 'localhost'))
+        throw new Error('Invalid video runtime origin')
+      const entry = 'videoRuntimes.' + key
+      let rejected = false
+      if (action === 'reset') this._store.delete(entry)
+      if (action === 'choose') {
+        const result = await dialog.showOpenDialog(win, key === 'lsfg'
+          ? { properties: ['openFile'], filters: [{ name: 'Lossless.dll', extensions: ['dll'] }] }
+          : { properties: ['openDirectory'] })
+        if (!result.canceled && result.filePaths.length) {
+          const path = result.filePaths[0]
+          if (await inspectRuntime(key, path) === 'ready') this._store.set(entry, path)
+          else rejected = true
+        }
+      }
+      const custom = this._store.get(entry) as string
+      const path = custom || defaultRuntime(key, process.resourcesPath)
+      return { path, custom: !!custom, status: await inspectRuntime(key, path), rejected }
+    })
+    ipcMain.on('video-effects-error', (event, mode, error) => {
+      if (event.sender === this._mainWindow?.webContents && typeof error === 'string') {
+        this.logVideoFailure(`${mode} ${error.slice(0, 160)}`)
+      }
+    })
     this._authentication = new Authentication(this);
     this._msalAuthentication = new MsalAuthentication(this);
     this._discordRpc = new DiscordRpcHelper();
@@ -298,6 +344,11 @@ export default class Application {
       });
   }
 
+  private logVideoFailure(detail: string) {
+    const log = join(ElectronApp.getPath('userData'), 'video-errors.log')
+    appendFile(log, new Date().toISOString() + ' ' + detail.replace(/[\r\n]/g, ' ') + '\n', () => {})
+  }
+
   openMainWindow() {
     this.log(
       "electron",
@@ -370,6 +421,24 @@ export default class Application {
 
 
     const locale = settings.locale || 'en'
+
+    // Never reload the previous streaming URL after a renderer crash. A new
+    // connection must be initiated by the player, with the old session closed.
+    const win = this._mainWindow as BrowserWindow
+    let lastRecovery = 0
+    win.webContents.on('render-process-gone', (_, details) => {
+      if (this._isQuitting || win.isDestroyed() || details.reason === 'clean-exit') return
+      this.logVideoFailure(`renderer ${details.reason} exit=${details.exitCode}`)
+      const channel = this._ipc._channels.streaming
+      for (const sessionId of Object.keys(channel._streamManager._sessions)) {
+        channel.stopStream({ sessionId }).catch(() => this.logVideoFailure('session cleanup failed'))
+      }
+      if (Date.now() - lastRecovery < 30000) return
+      lastRecovery = Date.now()
+      this._startupFlags.autoConnect = ''
+      const base = this._isProduction && !this._isCi ? 'app://.' : 'http://localhost:' + (process.argv[2] || 3000)
+      win.loadURL(`${base}/${locale}/home`).catch(() => this.logVideoFailure('home reload failed'))
+    })
 
     if (this._isProduction === true && this._isCi === false) {
       this._mainWindow.loadURL(`app://./${locale}/home`);

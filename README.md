@@ -36,6 +36,26 @@ If you are looking for an Android Xbox streaming application, you can use [XStre
 <img src="https://raw.githubusercontent.com/Geocld/XStreaming-desktop/main/images/xcloud2.jpg" />
 <img src="https://raw.githubusercontent.com/Geocld/XStreaming-desktop/main/images/settings.jpg" />
 
+## Windows video effects
+
+Open **Settings → Video enhancements** to select a frame generator and the game's original frame rate. Frame generation defaults to off. Auto estimates 30 or 60 FPS from motion and holds the last estimate during still scenes. If a 30 FPS game arrives in a 60 FPS stream, you can select 30 FPS manually. FSR upscaling and sharpness are independent of frame generation. Sharpness is shared with the in-game menu.
+
+Expand **Frame generation runtimes** to see detected files and locations. Choose a file for Lossless Scaling or a folder containing both DLLs for Intel or CUDA. The picker checks XeFG hashes before saving. Restore auto-detection to remove an override. Reconnect to apply changes.
+
+- **LSFG 2×** uses Direct3D 11 and your Steam installation of Lossless Scaling (tested with 3.2.2). Choose `Lossless.dll` or override the file with `XSTREAMING_LSFG_DLL`.
+- **Intel XeFG 2×** uses the original Intel `libxess_fg.dll` 1.3.1.78 and `libxell.dll` 1.3.2.10 with a compatible Direct3D 12 GPU. Set `XSTREAMING_INTEL_XEFG_DIR` to the folder containing the pair. The player also checks `%APPDATA%\xstreaming\video-runtimes\xefg` and the Win64 folder of ARC Raiders in Steam libraries. Only the tested binary pair is accepted.
+- **CUDA XeMFG 2×, 4× and 6×** require an NVIDIA GPU, Direct3D 12 and the [OpenPlayer CUDA runtime pair](https://github.com/AreChen/OpenPlayer/blob/main/docs/plugins/native-sdk.md#cuda-xemfg-frame-generation-on-windows-x64) in `%APPDATA%\dev.openplayer.app\storage\video-runtimes\xefg`. Override the folder with `XSTREAMING_XEFG_DIR`.
+
+Windows x64 packages include the original Intel pair from [XeSS 3.0.2](https://github.com/intel/xess/tree/v3.0.2), its [license](https://github.com/intel/xess/blob/v3.0.2/LICENSE.txt) and third-party notices under `resources/video/build/intel`. The packaging hook downloads and verifies the four files. Offline builders can prepopulate `native/video/build/intel` with these files after compiling the worker. FSR shaders are included. Supply your own CUDA or Lossless Scaling files for those modes.
+
+A dedicated `video-worker.exe` runs the selected engine. Generation resumes when video returns after a loading screen. The player retries a stalled or crashed worker, keeps the original video visible on repeated failures and records diagnostics in `video-errors.log` in the application data directory.
+
+The overlay reports the incoming WebRTC frame rate, sampled input, completed output including originals, and canvas draws per second. A 60 FPS stream carrying a 30 FPS game can show roughly 30 → 120 → 60 at 4× on a 60 Hz display. Sampling follows your setting and cannot measure the game's internal render rate. Canvas draws are an application measurement. Display hardware and the compositor can drop additional frames. Interpolation can add latency and motion artifacts.
+
+SDR inputs up to 2560 × 1440 are supported. The experimental 1440p setting requests a higher resolution from Xbox. For Remote Play on Series X|S, select 1440p or 4K UHD in the console's TV & display options and reconnect. The overlay shows the request separately from the received resolution and negotiated codec. The console or cloud service may supply a lower resolution.
+
+For local Windows x64 development, install the Visual Studio C++ build tools, Windows SDK and Python, then run `npm run build:video` before starting the development server. Windows production builds run this automatically. See [video tests](native/video/README.md).
+
 ## Steam Deck
 
 ### Installing from Flathub
@@ -66,6 +86,8 @@ Install dependencies:
 ```
 yarn
 ```
+
+For Windows x64 video effects, install Python and the Visual Studio C++ desktop workload and run `npm run build:video` before development. Windows production builds run this step automatically. Use `node native/video/test.cjs` for moving-edge tests (optionally pass `lsfg` or `xe`). After compiling the preload, run `npx electron native/video/smoke.cjs` for a synthetic stream test.
 
 Run development build:
 

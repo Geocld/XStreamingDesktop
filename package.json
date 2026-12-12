@@ -6,6 +6,8 @@
   "author": "Geocld <lijiahao5372@gmail.com>",
   "main": "app/background.js",
   "scripts": {
+    "build:video": "npm --prefix native/video run build",
+    "prebuild": "node -e \"if (process.platform === 'win32') require('node:child_process').execSync('npm run build:video', {stdio: 'inherit'})\"",
     "dev": "cross-env DEBUG=xstreaming:authenticationV2 nextron",
     "build": "nextron build",
     "lint": "eslint . --ext .ts && eslint renderer/ --ext .tsx",

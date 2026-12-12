@@ -85,17 +85,6 @@ const getSettingsMetas = (t) => {
         ],
       },
       {
-        name: 'fsr',
-        type: 'radio',
-        title: t('FSR'),
-        description: t('FSR_desc'),
-        needRestart: false,
-        data: [
-          { value: false, label: t('Disable') },
-          { value: true, label: t('Enable') },
-        ],
-      },
-      {
         name: 'discord_rpc',
         type: 'radio',
         title: t('discord_rpc_title'),
@@ -105,27 +94,18 @@ const getSettingsMetas = (t) => {
           { value: false, label: t('Disable') },
         ],
       },
-      // {
-      //   name: 'fsr_sharpness',
-      //   type: 'slider',
-      //   min: 0,
-      //   max: 10,
-      //   step: 1,
-      //   title: t('fsr_sharpness_title'),
-      //   description: t('fsr_sharpness_desc'),
-      //   data: [],
-      // },
     ],
     streaming: [
       {
         name: 'resolution',
         type: 'radio',
         title: t('Resolution'),
-        description: t('Set resolution, support 720P/1080P'),
+        description: t('resolution_hint'),
         data: [
           { value: 720, label: '720P' },
           { value: 1080, label: '1080P' },
           { value: 1081, label: '1080P(HQ)' },
+          { value: 1440, label: '1440p (β)' },
         ],
       },
       {
@@ -149,17 +129,15 @@ const getSettingsMetas = (t) => {
         name: 'codec',
         type: 'radio',
         title: t('Codec'),
-        description: t(
-          'If your device supports newer codecs, it can reduce the video bandwidth requirements',
-        ),
+        description: t('codec_hint'),
         data: [
           { value: '', label: 'Auto' },
-          // {value: 'video/AV1', label: 'AV1'},
-          // {value: 'video/VP9', label: 'VP9'},
-          // {value: 'video/VP8', label: 'VP8'},
-          { value: 'video/H264-4d', label: 'H264-High' },
-          { value: 'video/H264-42e', label: 'H264-Medium' },
-          { value: 'video/H264-420', label: 'H264-Low' },
+          ...(typeof RTCRtpReceiver !== 'undefined' && RTCRtpReceiver.getCapabilities('video')?.codecs.some(
+            codec => codec.mimeType.toLowerCase() === 'video/h264' && /profile-level-id=64/i.test(codec.sdpFmtpLine || '')
+          ) ? [{ value: 'video/H264-64', label: 'H.264 High' }] : []),
+          { value: 'video/H264-4d', label: 'H.264 Main' },
+          { value: 'video/H264-42e', label: 'H.264 Constrained Baseline' },
+          { value: 'video/H264-420', label: 'H.264 Baseline' },
           // {value: 'video/flexfec-03', label: 'flexfec-03'},
           // {value: 'video/ulpfec', label: 'ulpfec'},
           // {value: 'video/rtx', label: 'rtx'},

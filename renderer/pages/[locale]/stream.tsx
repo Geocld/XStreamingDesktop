@@ -25,7 +25,10 @@ import TextModal from "../../components/TextModal";
 import { useSettings } from "../../context/userContext";
 import { getStaticPaths, makeStaticProperties } from "../../lib/get-static";
 import Ipc from "../../lib/ipc";
-import { DISPLAY_KEY, FSR_DISPLAY_KEY } from "../../common/constans";
+import { configureDimensions } from "../../lib/streamDimensions";
+import { frameGenerator } from "../../../shared/frameGeneration";
+import { getSharpness } from "../../common/fsrSettings";
+import { DISPLAY_KEY } from "../../common/constans";
 import type {
   NativeGamepadTestControllerSnapshot,
   NativeGamepadTestSnapshot,
@@ -43,10 +46,6 @@ const DEFAULT_OPTIONS = {
   saturation: 100,
   contrast: 100,
   brightness: 100,
-};
-
-const FSR_DEFAULT_OPTIONS = {
-  sharpness: 2,
 };
 
 const createEmptyNativeGamepadState = () => ({
@@ -166,6 +165,51 @@ function format(source: string, ...args: string[]): string {
     return args[n++]
   })
 }
+
+const getVideoPlayerFilterStyle = (options) => {
+  const filters = [];
+  const usmMatrix = document.getElementById("filter-usm-matrix");
+
+  const sharpness = options.sharpness || 0; // sharpness
+  if (sharpness !== 0) {
+    const level = (7 - (sharpness / 2 - 1) * 0.5).toFixed(1); // 5, 5.5, 6, 6.5, 7
+    const matrix = `0 -1 0 -1 ${level} -1 0 -1 0`;
+    usmMatrix.setAttributeNS(null, "kernelMatrix", matrix);
+    filters.push(`url(#filter-usm)`);
+  }
+
+  const saturation = options.saturation || 100; // saturation
+  if (saturation != 100) {
+    filters.push(`saturate(${saturation}%)`);
+  }
+
+  const contrast = options.contrast || 100; // contrast
+  if (contrast !== 100) {
+    filters.push(`contrast(${contrast}%)`);
+  }
+
+  const brightness = options.brightness || 100; // brightness
+  if (brightness !== 100) {
+    filters.push(`brightness(${brightness}%)`);
+  }
+
+  return filters.join(" ");
+};
+
+const refreshPlayer = (options) => {
+  const videoStyle = document.getElementById("video-css");
+  const filters = getVideoPlayerFilterStyle(options);
+  let videoCss = "";
+  if (filters) {
+    videoCss += `filter: ${filters} !important;`;
+  }
+  let css = "";
+  if (videoCss) {
+    css = `#videoHolder video, #video-effects { ${videoCss} }`;
+  }
+
+  videoStyle!.textContent = css;
+};
 
 function Stream() {
   const router = useRouter();
@@ -675,17 +719,12 @@ function Stream() {
 
       xPlayer.setVideoFormat(settings.video_format || "");
 
-      // Set video codec profiles
-      // xPlayer.setCodecPreferences('video/H264', { profiles: ['4d'] }) // 4d = high, 42e = mid, 420 = low
-      if (settings.codec) {
-        if (settings.codec.indexOf("H264") > -1) {
-          const codecArr = settings.codec.split("-");
-          xPlayer.setCodecPreferences(codecArr[0], {
-            profiles: codecArr[1] ? [codecArr[1]] : [],
-          });
-        } else {
-          xPlayer.setCodecPreferences(settings.codec, { profiles: [] });
-        }
+      configureDimensions(xPlayer.getChannelProcessor("message"), Number(settings.resolution));
+
+      // The codec preference reorders the existing offer, retaining fallbacks.
+      if (settings.codec?.startsWith("video/H264-")) {
+        const [mimeType, profile] = settings.codec.split("-");
+        xPlayer.setCodecPreferences(mimeType, { profiles: [profile] });
       }
 
       // Set gamepad kernal
@@ -706,18 +745,7 @@ function Stream() {
       // Set deadzone
       xPlayer.setGamepadDeadZone(settings.dead_zone);
 
-      // Set fsr sharpness
-      const _fsrDisplayOptions = window.localStorage.getItem(FSR_DISPLAY_KEY);
-      let fsrDisplayOptions = FSR_DEFAULT_OPTIONS
-
-      if (_fsrDisplayOptions) {
-        try {
-          fsrDisplayOptions = JSON.parse(_fsrDisplayOptions);
-        } catch {
-          fsrDisplayOptions = DEFAULT_OPTIONS;
-        }
-      }
-      xPlayer.setFsrSharpness(fsrDisplayOptions.sharpness);
+      xPlayer.setFsrSharpness(getSharpness());
 
       // Set gamepad maping
       if (settings.gamepad_maping) {
@@ -885,19 +913,20 @@ function Stream() {
         if (event.state === "connected") {
           setLoadingText(t("Connected"));
 
-          if (settings.fsr) {
+          if (settings.fsr && (!window.videoEffects || !frameGenerator(settings.frame_generation))) {
             setTimeout(() => {
               xPlayer && xPlayer.startFSR(() => {
+                const videoHolder = document.getElementById('videoHolder');
+                const canvasContainer = document.getElementById('canvas-container');
+                if (!videoHolder || !canvasContainer) return;
+                videoHolder.style.visibility = 'hidden';
+                canvasContainer.style.visibility = 'visible';
                 addToast({
                     title: t('FSR started'),
                     color: 'success'
                   });
               });
 
-              const videoHolder = document.getElementById('videoHolder');
-              const canvasContainer = document.getElementById('canvas-container');
-              videoHolder.style.visibility = 'hidden';
-              canvasContainer.style.visibility = 'visible';
             }, 3000)
           }
 
@@ -941,19 +970,7 @@ function Stream() {
                   }
                 }
 
-                const videoStyle = document.getElementById("video-css");
-                console.log('Refresh video player:', displayOptions)
-                const filters = getVideoPlayerFilterStyle(displayOptions);
-                let videoCss = "";
-                if (filters) {
-                  videoCss += `filter: ${filters} !important;`;
-                }
-                let css = "";
-                if (videoCss) {
-                  css = `#videoHolder video { ${videoCss} }`;
-                }
-
-                videoStyle!.textContent = css;
+                refreshPlayer(displayOptions);
               }, 1000);
             }
 
@@ -1120,50 +1137,22 @@ function Stream() {
     reportConnectError,
   ]);
 
-  const getVideoPlayerFilterStyle = (options) => {
-    const filters = [];
-    const usmMatrix = document.getElementById("filter-usm-matrix");
-
-    const sharpness = options.sharpness || 0; // sharpness
-    if (sharpness !== 0) {
-      const level = (7 - (sharpness / 2 - 1) * 0.5).toFixed(1); // 5, 5.5, 6, 6.5, 7
-      const matrix = `0 -1 0 -1 ${level} -1 0 -1 0`;
-      usmMatrix.setAttributeNS(null, "kernelMatrix", matrix);
-      filters.push(`url(#filter-usm)`);
-    }
-
-    const saturation = options.saturation || 100; // saturation
-    if (saturation != 100) {
-      filters.push(`saturate(${saturation}%)`);
-    }
-
-    const contrast = options.contrast || 100; // contrast
-    if (contrast !== 100) {
-      filters.push(`contrast(${contrast}%)`);
-    }
-
-    const brightness = options.brightness || 100; // brightness
-    if (brightness !== 100) {
-      filters.push(`brightness(${brightness}%)`);
-    }
-
-    return filters.join(" ");
-  };
-
-  const refreshPlayer = (options) => {
-    const videoStyle = document.getElementById("video-css");
-    const filters = getVideoPlayerFilterStyle(options);
-    let videoCss = "";
-    if (filters) {
-      videoCss += `filter: ${filters} !important;`;
-    }
-    let css = "";
-    if (videoCss) {
-      css = `#videoHolder video { ${videoCss} }`;
-    }
-
-    videoStyle!.textContent = css;
-  };
+  useEffect(() => {
+    const mode = settings.frame_generation;
+    const generator = frameGenerator(mode);
+    if (connectState !== "connected" || !generator || !window.videoEffects) return;
+    window.videoEffects.start({
+      mode, fps: Number(settings.frame_generation_fps), fsr: settings.fsr, sharpness: getSharpness(),
+    }, (status) => {
+      const engine = generator.label;
+      const files = mode === 'lsfg' ? 'Lossless.dll' : 'libxess_fg.dll + libxell.dll';
+      addToast({
+        title: t(`fg_${status}`, { engine, files }),
+        color: status === "active" ? "success" : "warning",
+      });
+    });
+    return () => window.videoEffects.stop();
+  }, [connectState, settings.frame_generation, settings.frame_generation_fps, settings.fsr, t]);
 
   const resizePlayer = (prefRatio) => {
     let targetWidth = '';
@@ -1379,6 +1368,7 @@ function Stream() {
             onClose={() => setShowFSRDisplay(false)}
             onValueChange={(options) => {
               const { sharpness } = options
+              window.videoEffects?.setSharpness(sharpness)
               xPlayer && xPlayer.setFsrSharpnessDynamic(sharpness)
             }}
           />

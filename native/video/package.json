@@ -1,0 +1,7 @@
+{
+  "name": "xstreaming-video",
+  "private": true,
+  "scripts": {
+    "build": "node-gyp rebuild"
+  }
+}
