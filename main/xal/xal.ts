@@ -113,7 +113,7 @@ export default class Xal {
     getCodeChallange() {
         return new Promise<ICodeChallange>((resolve, reject) => {
             if(this.codeChallange === undefined){
-                const code_verifier = Buffer.from(crypto.pseudoRandomBytes(32)).toString('base64url')
+                const code_verifier = Buffer.from(crypto.randomBytes(32)).toString('base64url')
 
                 const code_challenge = crypto
                     .createHash("sha256")
