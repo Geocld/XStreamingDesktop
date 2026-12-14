@@ -129,6 +129,17 @@ const getSettingsMetas = (t) => {
         ],
       },
       {
+        name: 'force_software_decode',
+        type: 'radio',
+        title: t('force_software_decode_title'),
+        description: t('force_software_decode_desc'),
+        needRestart: true,
+        data: [
+          { value: false, label: t('Disable') },
+          { value: true, label: t('Enable') },
+        ],
+      },
+      {
         name: 'video_format',
         type: 'select',
         title: t('Video stream format'),

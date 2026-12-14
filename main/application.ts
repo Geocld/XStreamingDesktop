@@ -58,7 +58,6 @@ export default class Application {
       ElectronApp.commandLine.appendSwitch('enable-features', 'Vulkan,VulkanFromANGLE,DefaultANGLEVulkan,VaapiIgnoreDriverChecks,VaapiVideoDecoder,PlatformHEVCDecoderSupport,CanvasOopRasterization')
       ElectronApp.commandLine.appendSwitch('enable-gpu-rasterization')
       ElectronApp.commandLine.appendSwitch('enable-oop-rasterization')
-      ElectronApp.commandLine.appendSwitch('enable-accelerated-video-decode')
       ElectronApp.commandLine.appendSwitch('ozone-platform-hint', 'x11')
       ElectronApp.commandLine.appendSwitch('ignore-gpu-blocklist')
       ElectronApp.commandLine.appendSwitch('no-sandbox');
@@ -67,8 +66,13 @@ export default class Application {
       ElectronApp.commandLine.appendSwitch('ignore-gpu-blacklist')
       ElectronApp.commandLine.appendSwitch('enable-gpu-rasterization')
       ElectronApp.commandLine.appendSwitch('enable-oop-rasterization')
-      ElectronApp.commandLine.appendSwitch('enable-accelerated-video-decode')
       ElectronApp.commandLine.appendSwitch('ozone-platform-hint', 'x11')
+    }
+
+    if (settings.force_software_decode === true) {
+      ElectronApp.commandLine.appendSwitch('disable-accelerated-video-decode')
+    } else {
+      ElectronApp.commandLine.appendSwitch('enable-accelerated-video-decode')
     }
 
     this.readStartupFlags(settings);

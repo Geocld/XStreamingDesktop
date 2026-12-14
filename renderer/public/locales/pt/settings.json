@@ -40,6 +40,8 @@
   "Stretch": "Esticar",
   "Zoom": "Zoom",
   "Codec": "Codec",
+  "force_software_decode_title": "Forçar decodificação por software",
+  "force_software_decode_desc": "Decodifica o vídeo usando a CPU, o que pode aumentar o uso da CPU. Reinicie o aplicativo para aplicar as alterações.",
   "If your device supports newer codecs, it can reduce the video bandwidth requirements": "Se o seu dispositivo for compatível com codecs mais recentes, ele poderá reduzir os requisitos de largura de banda de vídeo",
   "Host stream bitrate": "Taxa de bits do fluxo do host",
   "Cloud stream bitrate": "Taxa de bits de fluxo de nuvem",

@@ -16,6 +16,7 @@ export const defaultSettings = {
   preferred_game_language: "en-US",
   force_region_ip: "",
   codec: "",
+  force_software_decode: false,
   polling_rate: 250,
   coop: false,
   vibration: true,
