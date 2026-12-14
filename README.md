@@ -38,7 +38,9 @@ If you are looking for an Android Xbox streaming application, you can use [XStre
 
 ## Apple Silicon frame generation
 
-On macOS 15 or later, run the app natively and select your own Steam `Lossless.dll` under **Settings → Video Enhancements → Frame generation runtimes**. First-time translation requires Xcode with the Metal toolchain and `brew install spirv-cross spirv-tools`. Enable LSFG 2× after the file is ready. [lsfg-metal](https://github.com/MaximKotliar/lsfg-metal) reads the shaders locally. The app doesn't ship the DLL or shaders. Keep the DLL in place. If the cache is cleared, select it again.
+On Apple Silicon with macOS 15 or later, open **Settings → Video enhancements → Import and enable**. Select `Lossless.dll` from your Steam copy of Lossless Scaling. XStreaming saves a private copy on this Mac, prepares the shaders and turns on LSFG 2× with automatic frame rate detection. No Xcode, Homebrew or additional downloads are needed to import it.
+
+The app includes [lsfg-metal](https://github.com/MaximKotliar/lsfg-metal) and [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross). The DLL and its shaders stay on your Mac.
 
 See [build and test instructions](native/video/README.md). Intel Macs and Linux keep the original playback and FSR options.
 

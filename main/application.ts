@@ -1,5 +1,5 @@
 import { app as ElectronApp, BrowserWindow, dialog, powerSaveBlocker, ipcMain } from "electron";
-import { metalRuntime } from './metalRuntime'
+import { importMetal, metalRuntime } from './metalRuntime'
 import { appendFile } from 'node:fs'
 import { join } from 'node:path'
 import { defaultRuntime, inspectRuntime, type Engine, type RuntimeInfo } from './videoRuntimes'
@@ -111,8 +111,14 @@ export default class Application {
           : { properties: ['openDirectory'] })
         if (!result.canceled && result.filePaths.length) {
           const path = result.filePaths[0]
-          const status = metal ? await metalRuntime(metalDir, path, true) : await inspectRuntime(key, path)
-          if (status === 'ready') this._store.set(entry, path)
+          if (metal) {
+            const imported = await importMetal(metalDir, ElectronApp.getPath('userData'), path)
+            if (imported) {
+              this._store.set(entry, imported)
+              return { path: imported, custom: true, status: 'ready' }
+            }
+            rejected = true
+          } else if (await inspectRuntime(key, path) === 'ready') this._store.set(entry, path)
           else rejected = true
         }
       }

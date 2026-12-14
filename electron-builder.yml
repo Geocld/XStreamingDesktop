@@ -24,7 +24,10 @@ mac:
     - from: native/video
       to: video
       filter:
-        - build/metal/**
+        - build/metal/effects.node
+        - build/metal/libLSFGBridge.dylib
+        - build/metal/lsfg-metal
+        - build/metal/LICENSE-*
         - LICENSE-lsfg-vk.md
   category: public.app-category.games
   # icon: "src/app/assets/images/icon.icns"

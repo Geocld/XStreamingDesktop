@@ -1,10 +1,57 @@
 import { useEffect, useState } from "react";
-import { Card, CardBody, Radio, RadioGroup, Select, SelectItem, Slider, Switch } from "@heroui/react";
+import { Button, addToast, Card, CardBody, Radio, RadioGroup, Select, SelectItem, Slider, Switch } from "@heroui/react";
 import { useTranslation } from "next-i18next";
 import { useSettings } from "../context/userContext";
 import { frameGenerators } from "../../shared/frameGeneration";
 import { defaultSharpness, getSharpness, saveSharpness } from "../common/fsrSettings";
 import VideoRuntimes from "./VideoRuntimes";
+
+function MetalControl() {
+  const { t } = useTranslation("settings");
+  const { settings, setSettings } = useSettings();
+  const [ready, setReady] = useState(false);
+  const [busy, setBusy] = useState(true);
+  const enabled = settings.frame_generation === "lsfg";
+
+  useEffect(() => {
+    let active = true;
+    window.videoEffects.runtime("check", "lsfg").then(result => {
+      if (active) setReady(result.status === "ready");
+    }).catch(() => {
+      if (active) addToast({ title: t("runtime_error"), color: "warning" });
+    }).finally(() => { if (active) setBusy(false); });
+    return () => { active = false; };
+  }, [t]);
+
+  const choose = async () => {
+    setBusy(true);
+    try {
+      const result = await window.videoEffects.runtime("choose", "lsfg");
+      if (result.rejected) {
+        addToast({ title: t("runtime_rejected", { files: "Lossless.dll" }), color: "warning" });
+      } else if (!ready && result.status === "ready") {
+        setSettings({ ...settings, frame_generation: "lsfg", frame_generation_fps: "0" });
+      }
+      setReady(result.status === "ready");
+    } catch {
+      addToast({ title: t("runtime_error"), color: "warning" });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="flex items-center gap-3">
+      <Button color="primary" variant={ready ? "light" : "solid"} isLoading={busy} onPress={choose}>
+        {t(ready ? "fg_metal_replace" : "fg_metal_import")}
+      </Button>
+      {ready && (
+        <Switch aria-label={t("fg_title")} isSelected={enabled} isDisabled={busy}
+          onValueChange={on => setSettings({ ...settings, frame_generation: on ? "lsfg" : "off" })} />
+      )}
+    </div>
+  );
+}
 
 export default function VideoEnhancements() {
   const { t } = useTranslation("settings");
@@ -12,8 +59,7 @@ export default function VideoEnhancements() {
   const [sharpness, setSharpness] = useState(defaultSharpness);
   const [hasGenerators, setHasGenerators] = useState(false);
   const metal = hasGenerators && window.videoEffects.metal;
-  const generators = metal ? frameGenerators.filter(g => g.id === "lsfg") : frameGenerators;
-  const generator = generators.find(g => g.id === settings.frame_generation);
+  const generator = frameGenerators.find(g => g.id === settings.frame_generation && (!metal || g.id === "lsfg"));
 
   useEffect(() => {
     setHasGenerators(!!window.videoEffects);
@@ -27,15 +73,15 @@ export default function VideoEnhancements() {
           <CardBody className="gap-4 p-5">
             <div className="flex flex-wrap items-center gap-4">
               <div className="flex-1 basis-64">
-                <h2 className="font-semibold">{t("fg_title")}</h2>
+                <h2 className="font-semibold">{metal ? "LSFG 3.1 · Metal 2×" : t("fg_title")}</h2>
                 <p className="mt-1 text-sm text-default-500">{t(metal ? "fg_metal_desc" : "fg_desc")}</p>
               </div>
-              <Select
+              {metal ? <MetalControl /> : <Select
                 aria-label={t("fg_title")}
                 className="w-full sm:max-w-xs"
                 variant="bordered"
                 disallowEmptySelection
-                items={[{ id: "off", label: t("Disable") }, ...generators]}
+                items={[{ id: "off", label: t("Disable") }, ...frameGenerators]}
                 selectedKeys={[generator?.id ?? "off"]}
                 onSelectionChange={keys => {
                   const value = Array.from(keys)[0];
@@ -43,7 +89,7 @@ export default function VideoEnhancements() {
                 }}
               >
                 {item => <SelectItem key={item.id}>{item.label}</SelectItem>}
-              </Select>
+              </Select>}
             </div>
             {generator && (
               <div className="flex flex-wrap items-center gap-4 border-t border-divider pt-4">
@@ -89,7 +135,7 @@ export default function VideoEnhancements() {
           )}
         </CardBody>
       </Card>
-      {hasGenerators && <VideoRuntimes />}
+      {hasGenerators && !metal && <VideoRuntimes />}
     </div>
   );
 }

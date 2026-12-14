@@ -33,9 +33,9 @@ The XeFG integration uses video frames, flat depth and zero game motion vectors.
 
 Use Xcode 16 or later, Swift 6 and a Node distribution with headers under `include/node`. The macOS prebuild fetches a pinned MIT-licensed [lsfg-metal](https://github.com/MaximKotliar/lsfg-metal/tree/80499f96bf27e9a34e0a29ae20217a4e14c6178d) revision and compiles the arm64 bridge and conversion tools. The Universal app loads them only in a native arm64 process. Windows and Linux do not run this step. For development, run `npm run build:metal` before starting Nextron.
 
-1. Install the Metal toolchain in Xcode and run `brew install spirv-cross spirv-tools`. Select your own Lossless.dll in the app. Conversion runs only on file selection and caches LSFG 3.1 shaders under `~/Library/Caches/lsfg-metal/<hash>`. Do not distribute this cache.
+1. The build links [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross/tree/f11ba9f0b21ba8fc15153d50a2a1ae31ab1cf8f7) into the importer. Select **Import and enable** and choose your own Lossless.dll. The importer compiles only the required FP16 shaders with the system Metal API. A private copy in the app's user data folder allows automatic recovery if the cache in `~/Library/Caches/lsfg-metal/<hash>` is cleared. Do not distribute either file.
 2. Run `yarn build --mac --publish never`. Confirm the DMG contains the arm64 helpers under `Contents/Resources/video/build/metal`, but no DLL or translated shader library.
-3. After import, run the H.264 loopback with the same DLL. Check the decoded height as well as the detected rate and the motion steps.
+3. Set `XSTREAMING_LSFG_DLL` to your own file and run `node tests/metal.cjs` to test import and replacement. After import, run the H.264 loopback with the same DLL. Check the decoded height as well as the detected rate and the motion steps.
 
 ```sh
 XSTREAMING_LSFG_DLL="/path/to/Lossless.dll" HEIGHT=1440 LOOPBACK=1 AUTO=1 MOTION=1 \
