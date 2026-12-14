@@ -36,6 +36,12 @@ If you are looking for an Android Xbox streaming application, you can use [XStre
 <img src="https://raw.githubusercontent.com/Geocld/XStreaming-desktop/main/images/xcloud2.jpg" />
 <img src="https://raw.githubusercontent.com/Geocld/XStreaming-desktop/main/images/settings.jpg" />
 
+## Apple Silicon frame generation
+
+On macOS 15 or later, run the app natively and select your own Steam `Lossless.dll` under **Settings → Video Enhancements → Frame generation runtimes**. First-time translation requires Xcode with the Metal toolchain and `brew install spirv-cross spirv-tools`. Enable LSFG 2× after the file is ready. [lsfg-metal](https://github.com/MaximKotliar/lsfg-metal) reads the shaders locally. The app doesn't ship the DLL or shaders. Keep the DLL in place. If the cache is cleared, select it again.
+
+See [build and test instructions](native/video/README.md). Intel Macs and Linux keep the original playback and FSR options.
+
 ## Windows video effects
 
 Open **Settings → Video enhancements** to select a frame generator and the game's original frame rate. Frame generation defaults to off. Auto estimates 30 or 60 FPS from motion and holds the last estimate during still scenes. If a 30 FPS game arrives in a 60 FPS stream, you can select 30 FPS manually. FSR upscaling and sharpness are independent of frame generation. Sharpness is shared with the in-game menu.

@@ -44,7 +44,8 @@ export async function startFrameGeneration(options: Options, report: (status: St
     const session = ++generation
     const { mode, fsr } = options
     const generator = frameGenerator(mode)
-    if (!generator) return
+    const metal = process.platform === 'darwin'
+    if (!generator || (metal && mode !== 'lsfg')) return
     const state = document.documentElement.dataset
     state.frameGeneration = 'waiting'
     const canvas = document.createElement('canvas')
@@ -75,7 +76,7 @@ export async function startFrameGeneration(options: Options, report: (status: St
     let lastSource = -Infinity, lastDisplay = -Infinity
     let lastResult = performance.now(), since = lastResult
     let displayed = 0, accepted = 0, baseline = 0
-    const engine = generator.label
+    const engine = metal ? 'LSFG 3.1 · Metal 2×' : generator.label
     let xeOutput: Frame
     let xeReady = false
     const pending: Frame[] = []
@@ -338,7 +339,11 @@ export async function startFrameGeneration(options: Options, report: (status: St
         if (fsr) upscaler = createFsr(canvas)
         else if (!context) throw new Error('Canvas unavailable')
         if (auto) probe = createCadenceProbe()
-        const binary = 'build/Release/effects.node'
+        const binary = metal ? 'build/metal/effects.node' : 'build/Release/effects.node'
+        if (metal) {
+            process.env.LSFG_DLL = runtime
+            delete process.env.LSFG_CACHE
+        }
         const packaged = join(process.resourcesPath, 'video', binary)
         generate = __non_webpack_require__(existsSync(packaged)
             ? packaged : join(__dirname, '../native/video', binary))

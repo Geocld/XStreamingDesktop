@@ -28,3 +28,18 @@ Run `node tests/cadence.cjs` for the detector tests. Set `AUTO=1` in the loopbac
 Set `FSR=1` to include FSR in all modes. To compare against a previous build, set `BASELINE` to the path of its extracted preload.js and select a mode supported by that build. The motion test estimates frame age from block position at canvas capture. The result includes local encoding, transport, decoding and capture time. It cannot measure controller latency or physical display refresh.
 
 The XeFG integration uses video frames, flat depth and zero game motion vectors. Motion quality depends on the runtime and scene. A successful local loopback does not establish which codecs a remote Xbox will send.
+
+## Apple Silicon (macOS 15+)
+
+Use Xcode 16 or later, Swift 6 and a Node distribution with headers under `include/node`. The macOS prebuild fetches a pinned MIT-licensed [lsfg-metal](https://github.com/MaximKotliar/lsfg-metal/tree/80499f96bf27e9a34e0a29ae20217a4e14c6178d) revision and compiles the arm64 bridge and conversion tools. The Universal app loads them only in a native arm64 process. Windows and Linux do not run this step. For development, run `npm run build:metal` before starting Nextron.
+
+1. Install the Metal toolchain in Xcode and run `brew install spirv-cross spirv-tools`. Select your own Lossless.dll in the app. Conversion runs only on file selection and caches LSFG 3.1 shaders under `~/Library/Caches/lsfg-metal/<hash>`. Do not distribute this cache.
+2. Run `yarn build --mac --publish never`. Confirm the DMG contains the arm64 helpers under `Contents/Resources/video/build/metal`, but no DLL or translated shader library.
+3. After import, run the H.264 loopback with the same DLL. Check the decoded height as well as the detected rate and the motion steps.
+
+```sh
+XSTREAMING_LSFG_DLL="/path/to/Lossless.dll" HEIGHT=1440 LOOPBACK=1 AUTO=1 MOTION=1 \
+  node node_modules/electron/cli.js native/video/smoke.cjs
+```
+
+The macOS adapter waits for Metal to finish each frame in the renderer. GPU readback and processing time can affect responsiveness. Test in-game on the target Mac.

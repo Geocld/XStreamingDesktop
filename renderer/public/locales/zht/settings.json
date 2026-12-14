@@ -3,6 +3,7 @@
   "codec_hint": "選擇自動協商或偏好的 H.264 設定檔。實際編碼請查看效能面板。",
   "enhancements": "畫質增強",
   "fg_title": "幀生成",
+  "fg_metal_desc": "請在下方執行階段選擇正版 Lossless.dll。首次轉換需要 Xcode、Metal 工具鏈、spirv-cross 和 spirv-tools。",
   "fg_desc": "已內建 Intel XeFG。LSFG 需安裝 Lossless Scaling，CUDA XeMFG 需 NVIDIA 顯示卡與對應執行階段。",
   "runtime_title": "影格生成執行階段",
   "runtime_ready": "已找到檔案",

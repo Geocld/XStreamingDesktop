@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { Card, CardBody, Radio, RadioGroup, Select, SelectItem, Slider, Switch } from "@heroui/react";
 import { useTranslation } from "next-i18next";
 import { useSettings } from "../context/userContext";
-import { frameGenerator, frameGenerators } from "../../shared/frameGeneration";
+import { frameGenerators } from "../../shared/frameGeneration";
 import { defaultSharpness, getSharpness, saveSharpness } from "../common/fsrSettings";
 import VideoRuntimes from "./VideoRuntimes";
 
@@ -11,7 +11,9 @@ export default function VideoEnhancements() {
   const { settings, setSettings } = useSettings();
   const [sharpness, setSharpness] = useState(defaultSharpness);
   const [hasGenerators, setHasGenerators] = useState(false);
-  const generator = frameGenerator(settings.frame_generation);
+  const metal = hasGenerators && window.videoEffects.metal;
+  const generators = metal ? frameGenerators.filter(g => g.id === "lsfg") : frameGenerators;
+  const generator = generators.find(g => g.id === settings.frame_generation);
 
   useEffect(() => {
     setHasGenerators(!!window.videoEffects);
@@ -26,14 +28,14 @@ export default function VideoEnhancements() {
             <div className="flex flex-wrap items-center gap-4">
               <div className="flex-1 basis-64">
                 <h2 className="font-semibold">{t("fg_title")}</h2>
-                <p className="mt-1 text-sm text-default-500">{t("fg_desc")}</p>
+                <p className="mt-1 text-sm text-default-500">{t(metal ? "fg_metal_desc" : "fg_desc")}</p>
               </div>
               <Select
                 aria-label={t("fg_title")}
                 className="w-full sm:max-w-xs"
                 variant="bordered"
                 disallowEmptySelection
-                items={[{ id: "off", label: t("Disable") }, ...frameGenerators]}
+                items={[{ id: "off", label: t("Disable") }, ...generators]}
                 selectedKeys={[generator?.id ?? "off"]}
                 onSelectionChange={keys => {
                   const value = Array.from(keys)[0];

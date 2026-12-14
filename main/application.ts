@@ -1,4 +1,5 @@
 import { app as ElectronApp, BrowserWindow, dialog, powerSaveBlocker, ipcMain } from "electron";
+import { metalRuntime } from './metalRuntime'
 import { appendFile } from 'node:fs'
 import { join } from 'node:path'
 import { defaultRuntime, inspectRuntime, type Engine, type RuntimeInfo } from './videoRuntimes'
@@ -91,10 +92,12 @@ export default class Application {
     this.loadApplicationDefaults();
 
     this._ipc = new Ipc(this);
-    if (this._isWindows) ipcMain.handle('video-runtime', async (event, action, key: Engine): Promise<RuntimeInfo> => {
+    const metal = this._isMac && process.arch === 'arm64' && parseInt(process.getSystemVersion()) >= 15
+    const metalDir = join(ElectronApp.isPackaged ? process.resourcesPath : join(__dirname, '../native'), 'video', 'build', 'metal')
+    if (this._isWindows || metal) ipcMain.handle('video-runtime', async (event, action, key: Engine): Promise<RuntimeInfo> => {
       const win: BrowserWindow = this._mainWindow
       if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame ||
-          !['lsfg', 'intel', 'cuda'].includes(key) || !['check', 'choose', 'reset'].includes(action))
+          (metal && key !== 'lsfg') || !['lsfg', 'intel', 'cuda'].includes(key) || !['check', 'choose', 'reset'].includes(action))
         throw new Error('Invalid video runtime request')
       const url = new URL(event.senderFrame.url)
       if (url.protocol !== 'app:' && !((!this._isProduction || this._isCi) && url.hostname === 'localhost'))
@@ -108,11 +111,16 @@ export default class Application {
           : { properties: ['openDirectory'] })
         if (!result.canceled && result.filePaths.length) {
           const path = result.filePaths[0]
-          if (await inspectRuntime(key, path) === 'ready') this._store.set(entry, path)
+          const status = metal ? await metalRuntime(metalDir, path, true) : await inspectRuntime(key, path)
+          if (status === 'ready') this._store.set(entry, path)
           else rejected = true
         }
       }
       const custom = this._store.get(entry) as string
+      if (metal) {
+        const path = custom || process.env.XSTREAMING_LSFG_DLL || ''
+        return { path, custom: !!custom, status: await metalRuntime(metalDir, path), rejected }
+      }
       const path = custom || defaultRuntime(key, process.resourcesPath)
       return { path, custom: !!custom, status: await inspectRuntime(key, path), rejected }
     })

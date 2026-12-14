@@ -4,6 +4,10 @@ const path = require('node:path')
 const assert = require('node:assert/strict')
 
 ipcMain.handle('video-runtime', (_, action, engine) => {
+  if (process.platform === 'darwin') {
+    const dll = process.env.XSTREAMING_LSFG_DLL
+    return { path: dll, status: dll && engine === 'lsfg' ? 'ready' : 'missing' }
+  }
   const paths = {
     lsfg: process.env.XSTREAMING_LSFG_DLL || path.join(process.env['ProgramFiles(x86)'], 'Steam/steamapps/common/Lossless Scaling/Lossless.dll'),
     intel: process.env.XSTREAMING_INTEL_XEFG_DIR || path.join(__dirname, 'build/intel'),
@@ -55,6 +59,12 @@ async function stream(mode, fsr, loopback, height, duration, pause, motion, auto
     receiver.onicecandidate = e => e.candidate && sender.addIceCandidate(e.candidate)
     receiver.ontrack = e => { video.srcObject = new MediaStream([e.track]) }
     const transceiver = sender.addTransceiver(track, { direction: 'sendonly' })
+    if (mode === 'lsfg' && navigator.platform.startsWith('Mac')) {
+      const params = transceiver.sender.getParameters()
+      params.degradationPreference = 'maintain-resolution'
+      params.encodings[0].maxBitrate = 60000000
+      await transceiver.sender.setParameters(params)
+    }
     const codecs = RTCRtpSender.getCapabilities('video').codecs.filter(c => c.mimeType === 'video/H264')
     if (codecs.length) transceiver.setCodecPreferences(codecs)
     await sender.setLocalDescription(await sender.createOffer())
@@ -195,7 +205,7 @@ app.whenReady().then(async () => {
   })
   await win.loadURL('data:text/html,<style>video,canvas{position:absolute;inset:0;transform:scale(0.16);transform-origin:top left}</style><div id="videoHolder"><video muted></video></div>')
   win.showInactive()
-  for (const mode of (process.env.MODES || 'lsfg,xe2,xe4,xe6').split(',')) {
+  for (const mode of (process.env.MODES || (process.platform === 'darwin' ? 'lsfg' : 'lsfg,xe2,xe4,xe6')).split(',')) {
     pixels = undefined
     diagnostics.length = 0
     console.log('Starting', mode, 'renderer', win.webContents.getOSProcessId())
@@ -205,6 +215,7 @@ app.whenReady().then(async () => {
       !!process.env.AUTO, Number(process.env.SOURCE || 30), !!process.env.CHANGE])
     const result = await win.webContents.executeJavaScript('(' + stream.toString() + ')(...' + args + ')')
     console.log(mode, result)
+    if (process.platform === 'darwin') assert.equal(result.decodedHeight, Number(process.env.HEIGHT || 720))
     const [white, black] = await pixels
     console.log('Composited light/dark pixels', white, black)
     assert.ok(white > 160 && black < 80)

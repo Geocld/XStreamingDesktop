@@ -3,6 +3,7 @@
   "codec_hint": "Escolha Auto ou um perfil H.264 preferido. O painel de desempenho mostra o codec negociado.",
   "enhancements": "Melhorias de vídeo",
   "fg_title": "Geração de quadros",
+  "fg_metal_desc": "Selecione seu Lossless.dll abaixo. A primeira conversão requer Xcode, as ferramentas do Metal, spirv-cross e spirv-tools.",
   "fg_desc": "Intel XeFG já está incluído. LSFG requer Lossless Scaling. CUDA XeMFG requer uma GPU NVIDIA e a biblioteca CUDA.",
   "runtime_title": "Bibliotecas de geração de quadros",
   "runtime_ready": "Arquivos encontrados",

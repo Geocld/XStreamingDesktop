@@ -14,7 +14,7 @@ function RuntimeRow({ engine, label }: { engine: Engine, label: string }) {
     try {
       const result = await window.videoEffects.runtime(action, engine);
       setInfo(result);
-      if (result.rejected) addToast({ title: t("runtime_rejected", { files }), color: "warning" });
+      if (result.rejected) addToast({ title: t(window.videoEffects.metal ? "fg_metal_desc" : "runtime_rejected", { files }), color: "warning" });
     } catch {
       addToast({ title: t("runtime_error"), color: "warning" });
     } finally {
@@ -57,9 +57,9 @@ export default function VideoRuntimes() {
         <details>
           <summary tabIndex={0} className="cursor-pointer font-semibold">{t("runtime_title")}</summary>
           <div className="mt-4">
-            <RuntimeRow engine="intel" label="Intel XeFG 2×" />
+            {!window.videoEffects.metal && <RuntimeRow engine="intel" label="Intel XeFG 2×" />}
             <RuntimeRow engine="lsfg" label="Lossless Scaling · LSFG 2×" />
-            <RuntimeRow engine="cuda" label="CUDA XeMFG 2× / 4× / 6×" />
+            {!window.videoEffects.metal && <RuntimeRow engine="cuda" label="CUDA XeMFG 2× / 4× / 6×" />}
           </div>
         </details>
       </CardBody>
