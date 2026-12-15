@@ -1,4 +1,4 @@
-import { app as ElectronApp, BrowserWindow, dialog, powerSaveBlocker, ipcMain } from "electron";
+import { app as ElectronApp, BrowserWindow, dialog, screen, powerSaveBlocker, ipcMain } from "electron";
 import { importMetal, metalRuntime } from './metalRuntime'
 import { appendFile } from 'node:fs'
 import { join } from 'node:path'
@@ -125,7 +125,8 @@ export default class Application {
       const custom = this._store.get(entry) as string
       if (metal) {
         const path = custom || process.env.XSTREAMING_LSFG_DLL || ''
-        return { path, custom: !!custom, status: await metalRuntime(metalDir, path), rejected }
+        const refreshHz = screen.getDisplayMatching(win.getBounds()).displayFrequency
+        return { path, custom: !!custom, status: await metalRuntime(metalDir, path), rejected, refreshHz }
       }
       const path = custom || defaultRuntime(key, process.resourcesPath)
       return { path, custom: !!custom, status: await inspectRuntime(key, path), rejected }

@@ -3,6 +3,8 @@
   "codec_hint": "Escolha Auto ou um perfil H.264 preferido. O painel de desempenho mostra o codec negociado.",
   "enhancements": "Melhorias de vídeo",
   "fg_title": "Geração de quadros",
+  "fg_multiplier": "Multiplicador de quadros",
+  "fg_multiplier_desc": "O modo automático escolhe de 2× a 4× conforme o FPS do jogo e a taxa de atualização da tela. Multiplicadores maiores exigem mais da GPU.",
   "fg_metal_desc": "Selecione seu Lossless.dll. Uma cópia será salva e convertida neste Mac, sem ferramentas extras.",
   "fg_metal_import": "Importar e ativar",
   "fg_metal_replace": "Substituir arquivo",

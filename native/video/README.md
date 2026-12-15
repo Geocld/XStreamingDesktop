@@ -35,11 +35,13 @@ Use Xcode 16 or later, Swift 6 and a Node distribution with headers under `inclu
 
 1. The build links [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross/tree/f11ba9f0b21ba8fc15153d50a2a1ae31ab1cf8f7) into the importer. Select **Import and enable** and choose your own Lossless.dll. The importer compiles only the required FP16 shaders with the system Metal API. A private copy in the app's user data folder allows automatic recovery if the cache in `~/Library/Caches/lsfg-metal/<hash>` is cleared. Do not distribute either file.
 2. Run `yarn build --mac --publish never`. Confirm the DMG contains the arm64 helpers under `Contents/Resources/video/build/metal`, but no DLL or translated shader library.
-3. Set `XSTREAMING_LSFG_DLL` to your own file and run `node tests/metal.cjs` to test import and replacement. After import, run the H.264 loopback with the same DLL. Check the decoded height as well as the detected rate and the motion steps.
+3. Set `XSTREAMING_LSFG_DLL` to your own file and run `node tests/metal.cjs` to test import, replacement and the ordering of all intermediate frames at 2×, 3× and 4×. Run `node tests/metalFrames.cjs` to test automatic selection without a GPU. After import, run the H.264 loopback with the same DLL. Check the decoded height as well as the detected rate and the motion steps.
 
 ```sh
 XSTREAMING_LSFG_DLL="/path/to/Lossless.dll" HEIGHT=1440 LOOPBACK=1 AUTO=1 MOTION=1 \
   node node_modules/electron/cli.js native/video/smoke.cjs
 ```
+
+Use `FSR=0` to test without upscaling. Set `METAL_FACTOR=4 EXPECT_FACTOR=4` to check manual 4×, or `REFRESH_HZ=90 EXPECT_FACTOR=3` to simulate automatic selection on a 90 Hz screen with 30 FPS input. This changes the test input only. Physical refresh still limits presentation.
 
 The macOS adapter waits for Metal to finish each frame in the renderer. GPU readback and processing time can affect responsiveness. Test in-game on the target Mac.

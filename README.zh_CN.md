@@ -36,7 +36,9 @@ XStreaming 是一款开源的 Xbox/云游戏串流移动端客户端，借鉴了
 
 ## Apple Silicon 插帧
 
-在搭载 Apple 芯片的 Mac 上（macOS 15 及以上），打开「设置 → 画质增强 → 导入并开启」，选择 Steam 正版 Lossless Scaling 里的 `Lossless.dll`。应用会在本机保存副本，自动转换并开启 LSFG 2× 和自动帧率识别。无需安装 Xcode、Homebrew 或其他工具，之后可以移走原文件。
+在搭载 Apple 芯片的 Mac 上（macOS 15 及以上），打开「设置 → 画质增强 → 导入并开启」，选择 Steam 正版 Lossless Scaling 里的 `Lossless.dll`。应用会在本机保存副本，自动转换并开启 LSFG，默认自动识别游戏帧率和选择插帧倍数。无需安装 Xcode、Homebrew 或其他工具，之后可以移走原文件。
+
+自动模式根据串流开始时所在屏幕的刷新率和当前游戏帧率选择倍数。以 30 FPS 游戏为例，60 Hz 屏幕用 2×，90 Hz 用 3×，120 Hz 及以上用 4×。也可以手动选 2×、3× 或 4×。倍数越高，GPU 负载越大，实际绘制帧数可能低于生成帧数。
 
 应用内置 [lsfg-metal](https://github.com/MaximKotliar/lsfg-metal) 和 [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross)。DLL 和转换后的着色器只保存在本机。Intel Mac 和 Linux 保留原有播放与 FSR 功能。详见[构建和测试说明](native/video/README.md)。
 

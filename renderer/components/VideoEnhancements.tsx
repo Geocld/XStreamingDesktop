@@ -73,7 +73,7 @@ export default function VideoEnhancements() {
           <CardBody className="gap-4 p-5">
             <div className="flex flex-wrap items-center gap-4">
               <div className="flex-1 basis-64">
-                <h2 className="font-semibold">{metal ? "LSFG 3.1 · Metal 2×" : t("fg_title")}</h2>
+                <h2 className="font-semibold">{metal ? "LSFG 3.1 · Metal" : t("fg_title")}</h2>
                 <p className="mt-1 text-sm text-default-500">{t(metal ? "fg_metal_desc" : "fg_desc")}</p>
               </div>
               {metal ? <MetalControl /> : <Select
@@ -91,6 +91,22 @@ export default function VideoEnhancements() {
                 {item => <SelectItem key={item.id}>{item.label}</SelectItem>}
               </Select>}
             </div>
+            {metal && generator && (
+              <div className="flex flex-wrap items-center gap-4 border-t border-divider pt-4">
+                <div className="flex-1 basis-64">
+                  <h3 className="text-sm font-medium">{t("fg_multiplier")}</h3>
+                  <p className="mt-1 text-sm text-default-500">{t("fg_multiplier_desc")}</p>
+                </div>
+                <RadioGroup orientation="horizontal" size="sm" aria-label={t("fg_multiplier")}
+                  value={settings.metal_factor || "0"}
+                  onValueChange={value => setSettings({ ...settings, metal_factor: value })}>
+                  <Radio value="0">{t("Auto")}</Radio>
+                  <Radio value="2">2×</Radio>
+                  <Radio value="3">3×</Radio>
+                  <Radio value="4">4×</Radio>
+                </RadioGroup>
+              </div>
+            )}
             {generator && (
               <div className="flex flex-wrap items-center gap-4 border-t border-divider pt-4">
                 <div className="flex-1 basis-64">

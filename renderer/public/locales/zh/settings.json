@@ -3,6 +3,8 @@
   "codec_hint": "选择自动协商或偏好的 H.264 档次。实际编码见性能面板。",
   "enhancements": "画质增强",
   "fg_title": "帧生成",
+  "fg_multiplier": "插帧倍数",
+  "fg_multiplier_desc": "自动根据游戏帧率和屏幕刷新率选择 2× 到 4×。倍数越高，GPU 负载越大。",
   "fg_metal_desc": "选择正版 Lossless.dll，应用会在本机保存副本并自动完成转换。无需安装其他工具。",
   "fg_metal_import": "导入并开启",
   "fg_metal_replace": "更换文件",

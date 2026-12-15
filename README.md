@@ -38,7 +38,9 @@ If you are looking for an Android Xbox streaming application, you can use [XStre
 
 ## Apple Silicon frame generation
 
-On Apple Silicon with macOS 15 or later, open **Settings → Video enhancements → Import and enable**. Select `Lossless.dll` from your Steam copy of Lossless Scaling. XStreaming saves a private copy on this Mac, prepares the shaders and turns on LSFG 2× with automatic frame rate detection. No Xcode, Homebrew or additional downloads are needed to import it.
+On Apple Silicon with macOS 15 or later, open **Settings → Video enhancements → Import and enable**. Select `Lossless.dll` from your Steam copy of Lossless Scaling. XStreaming saves a private copy on this Mac, prepares the shaders and enables LSFG with automatic game FPS and multiplier selection. No Xcode, Homebrew or additional downloads are needed to import it.
+
+Auto uses the display refresh rate at stream startup and the current game FPS. For a 30 FPS game it selects 2× at 60 Hz, 3× at 90 Hz and 4× at 120 Hz or above. You can also pick 2×, 3× or 4× manually. Higher multipliers increase GPU load. The display may show fewer frames than the engine generates.
 
 The app includes [lsfg-metal](https://github.com/MaximKotliar/lsfg-metal) and [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross). The DLL and its shaders stay on your Mac.
 

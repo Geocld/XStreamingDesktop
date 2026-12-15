@@ -1142,7 +1142,8 @@ function Stream() {
     const generator = frameGenerator(mode);
     if (connectState !== "connected" || !generator || !window.videoEffects) return;
     window.videoEffects.start({
-      mode, fps: Number(settings.frame_generation_fps), fsr: settings.fsr, sharpness: getSharpness(),
+      mode, fps: Number(settings.frame_generation_fps), metalFactor: Number(settings.metal_factor),
+      fsr: settings.fsr, sharpness: getSharpness(),
     }, (status) => {
       const engine = generator.label;
       const files = mode === 'lsfg' ? 'Lossless.dll' : 'libxess_fg.dll + libxell.dll';
@@ -1152,7 +1153,7 @@ function Stream() {
       });
     });
     return () => window.videoEffects.stop();
-  }, [connectState, settings.frame_generation, settings.frame_generation_fps, settings.fsr, t]);
+  }, [connectState, settings.frame_generation, settings.frame_generation_fps, settings.metal_factor, settings.fsr, t]);
 
   const resizePlayer = (prefRatio) => {
     let targetWidth = '';

@@ -1,12 +1,15 @@
 // Run via Electron after building app/preload.js. No Xbox login needed.
-const { app, BrowserWindow, ipcMain } = require('electron')
+const { app, BrowserWindow, ipcMain, protocol } = require('electron')
 const path = require('node:path')
 const assert = require('node:assert/strict')
+
+const mac = process.platform === 'darwin'
+if (mac) protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true } }])
 
 ipcMain.handle('video-runtime', (_, action, engine) => {
   if (process.platform === 'darwin') {
     const dll = process.env.XSTREAMING_LSFG_DLL
-    return { path: dll, status: dll && engine === 'lsfg' ? 'ready' : 'missing' }
+    return { path: dll, refreshHz: Number(process.env.REFRESH_HZ || 60), status: dll && engine === 'lsfg' ? 'ready' : 'missing' }
   }
   const paths = {
     lsfg: process.env.XSTREAMING_LSFG_DLL || path.join(process.env['ProgramFiles(x86)'], 'Steam/steamapps/common/Lossless Scaling/Lossless.dll'),
@@ -23,7 +26,7 @@ if (process.env.VULKAN) {
   app.commandLine.appendSwitch('ignore-gpu-blocklist')
 }
 
-async function stream(mode, fsr, loopback, height, duration, pause, motion, auto, sourceRate, change) {
+async function stream(mode, fsr, loopback, height, duration, pause, motion, auto, sourceRate, change, metalFactor) {
   const video = document.querySelector('video')
   video.style.width = '1920px'
   video.style.height = '1080px'
@@ -76,7 +79,7 @@ async function stream(mode, fsr, loopback, height, duration, pause, motion, auto
   }
   await video.play()
   const statuses = []
-  window.videoEffects.start({ mode, fps: auto ? 0 : sourceRate, fsr, sharpness: 2 }, status => statuses.push(status))
+  window.videoEffects.start({ mode, metalFactor, fps: auto ? 0 : sourceRate, fsr, sharpness: 2 }, status => statuses.push(status))
   const start = performance.now()
   while (!statuses.length && performance.now() - start < 15000)
     await new Promise(resolve => setTimeout(resolve, 50))
@@ -203,16 +206,18 @@ app.whenReady().then(async () => {
     console.error(details)
     app.exit(1)
   })
-  await win.loadURL('data:text/html,<style>video,canvas{position:absolute;inset:0;transform:scale(0.16);transform-origin:top left}</style><div id="videoHolder"><video muted></video></div>')
+  const html = '<style>video,canvas{position:absolute;inset:0;transform:scale(0.16);transform-origin:top left}</style><div id="videoHolder"><video muted></video></div>'
+  if (mac) protocol.handle('app', () => new Response(html, { headers: { 'content-type': 'text/html' } }))
+  await win.loadURL(mac ? 'app://./check' : 'data:text/html,' + html)
   win.showInactive()
   for (const mode of (process.env.MODES || (process.platform === 'darwin' ? 'lsfg' : 'lsfg,xe2,xe4,xe6')).split(',')) {
     pixels = undefined
     diagnostics.length = 0
     console.log('Starting', mode, 'renderer', win.webContents.getOSProcessId())
-    const fsr = !!process.env.FSR || mode === 'xe4' || mode === 'lsfg' || mode === 'intel2'
+    const fsr = process.env.FSR !== '0' && (!!process.env.FSR || ['xe4', 'lsfg', 'intel2'].includes(mode))
     const args = JSON.stringify([mode, fsr, !!process.env.LOOPBACK, Number(process.env.HEIGHT || 720),
       Number(process.env.DURATION || 3200), !!process.env.PAUSE, !!process.env.MOTION,
-      !!process.env.AUTO, Number(process.env.SOURCE || 30), !!process.env.CHANGE])
+      !!process.env.AUTO, Number(process.env.SOURCE || 30), !!process.env.CHANGE, Number(process.env.METAL_FACTOR || 0)])
     const result = await win.webContents.executeJavaScript('(' + stream.toString() + ')(...' + args + ')')
     console.log(mode, result)
     if (process.platform === 'darwin') assert.equal(result.decodedHeight, Number(process.env.HEIGHT || 720))
@@ -232,6 +237,11 @@ app.whenReady().then(async () => {
     if (process.env.PAUSE) assert.ok(result.waiting && result.playing)
     if (fsr) assert.ok(result.outputHeight >= 1080)
     const { input, output, display } = result.rates
+    if (process.platform === 'darwin' && process.env.EXPECT_FACTOR) {
+      const factor = Number(process.env.EXPECT_FACTOR)
+      assert.equal(result.rates.engine, `LSFG 3.1 · Metal ${factor}×`)
+      assert.ok(Math.abs(output - input * factor) <= factor)
+    }
     assert.ok(result.stopped && display > 30 && input > 15)
     assert.ok(output > input * 1.4 && output >= display - 3)
   }

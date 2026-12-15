@@ -3,6 +3,8 @@
   "codec_hint": "自動または優先する H.264 プロファイルを選択します。実際のコーデックはパフォーマンス表示で確認できます。",
   "enhancements": "画質向上",
   "fg_title": "フレーム生成",
+  "fg_multiplier": "フレーム生成倍率",
+  "fg_multiplier_desc": "自動ではゲームのフレームレートと画面のリフレッシュレートに応じて 2×～4× を選択します。倍率が高いほど GPU 負荷が増えます。",
   "fg_metal_desc": "正規の Lossless.dll を選択してください。この Mac にコピーして自動変換します。追加のツールは不要です。",
   "fg_metal_import": "読み込んで有効化",
   "fg_metal_replace": "ファイルを変更",

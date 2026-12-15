@@ -3,6 +3,8 @@
   "codec_hint": "選擇自動協商或偏好的 H.264 設定檔。實際編碼請查看效能面板。",
   "enhancements": "畫質增強",
   "fg_title": "幀生成",
+  "fg_multiplier": "補幀倍數",
+  "fg_multiplier_desc": "自動依遊戲幀率和螢幕更新率選擇 2× 到 4×。倍數越高，GPU 負載越大。",
   "fg_metal_desc": "選擇正版 Lossless.dll，應用程式會在本機保存副本並自動轉換。無需安裝其他工具。",
   "fg_metal_import": "匯入並啟用",
   "fg_metal_replace": "更換檔案",

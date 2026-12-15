@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import type {} from 'electron'
 import { ipcRenderer } from 'electron'
 
+import { metalMultiplier, metalPhases } from './metalFrames'
 import { createFsr } from './fsr'
 import { createCadenceProbe } from './cadenceProbe'
 import { frameGenerator } from '../shared/frameGeneration'
@@ -17,13 +18,13 @@ interface Generator {
     (): void
     produced(): number
     (pixels: ArrayBuffer): number
-    (path: string, width: number, height: number, source: ArrayBuffer, midpoint: ArrayBuffer,
-        reset: boolean, xeFactor: number, fps: number, intel: boolean): Promise<boolean>
+    (path: string, width: number, height: number, source: ArrayBuffer, output: ArrayBuffer | ArrayBuffer[],
+        reset: boolean, xeFactor: number, fps: number, intel: boolean): Promise<boolean> | boolean
 }
 
 type Frame = { pixels: ArrayBuffer, width: number, height: number }
 type Status = 'active' | 'missing' | 'failed'
-type Options = { mode: string, fps: number, fsr: boolean, sharpness: number }
+type Options = { mode: string, fps: number, metalFactor?: number, fsr: boolean, sharpness: number }
 let stopSession: (() => void) | undefined
 let sharpness = 2
 
@@ -76,7 +77,9 @@ export async function startFrameGeneration(options: Options, report: (status: St
     let lastSource = -Infinity, lastDisplay = -Infinity
     let lastResult = performance.now(), since = lastResult
     let displayed = 0, accepted = 0, baseline = 0
-    const engine = metal ? 'LSFG 3.1 · Metal 2×' : generator.label
+    const hz = info.refreshHz || 60
+    let factor = metal ? metalMultiplier(options.metalFactor, fps, hz) : 2
+    let phases = metal ? metalPhases(factor, fps, hz) : [1, 2]
     let xeOutput: Frame
     let xeReady = false
     const pending: Frame[] = []
@@ -191,6 +194,10 @@ export async function startFrameGeneration(options: Options, report: (status: St
                     const detected = probe.detected
                     if (detected && detected !== fps) {
                         fps = detected
+                        if (metal) {
+                            factor = metalMultiplier(options.metalFactor, fps, hz)
+                            phases = metalPhases(factor, fps, hz)
+                        }
                         gap = Infinity
                         xeReady = false
                         pending.length = 0
@@ -205,8 +212,9 @@ export async function startFrameGeneration(options: Options, report: (status: St
                 frame.close()
             }
             if (id !== epoch) return
-            const midpoint = xe ? source : buffer(bytes)
-            const valid = await generate(runtime, width, height, source, midpoint, gap > 80 || gap < 0, xe, fps, intel)
+            const outputs = xe ? [] : Array.from({ length: factor - 1 }, () => buffer(bytes))
+            const target = xe ? source : factor === 2 ? outputs[0] : outputs
+            const valid = await generate(runtime, width, height, source, target, gap > 80 || gap < 0, xe, fps, intel)
             if (id !== epoch) return
             accepted++
             if (xe) {
@@ -219,12 +227,14 @@ export async function startFrameGeneration(options: Options, report: (status: St
                 xeReady ||= valid
             } else {
                 // Bound latency to one pair, even on an overloaded display.
-                if (pending.length >= 2 || !valid) {
+                if (pending.length >= phases.length || !valid) {
                     for (const frame of pending) pool.push(frame.pixels)
                     pending.length = 0
                 }
-                if (valid) pending.push({ pixels: midpoint, width, height })
-                else pool.push(midpoint)
+                outputs.forEach((pixels, index) => {
+                    if (valid && phases.includes(index + 1)) pending.push({ pixels, width, height })
+                    else pool.push(pixels)
+                })
                 pending.push({ pixels: source, width, height })
             }
         } catch (error) {
@@ -272,7 +282,8 @@ export async function startFrameGeneration(options: Options, report: (status: St
         if (total >= baseline) {
             const rate = (count: number) => Math.round(count * 1000 / elapsed)
             canvas.dataset.rates = JSON.stringify({
-                engine, input: rate(accepted), output: rate(total - baseline), display: rate(displayed),
+                engine: metal ? `LSFG 3.1 · Metal ${factor}×` : generator.label,
+                input: rate(accepted), output: rate(total - baseline), display: rate(displayed),
                 detected: auto ? probe.detected : undefined,
             })
         }
@@ -309,7 +320,7 @@ export async function startFrameGeneration(options: Options, report: (status: St
             }
             return recover(paused ? 'Input paused' : 'Output stalled', paused)
         }
-        const frameTime = 1000 / (fps * (xe || 2))
+        const frameTime = 1000 / (fps * (xe || phases.length))
         if (now - lastDisplay < frameTime - 1) return
         try {
             const frame = xe ? xeOutput : pending.shift()
@@ -317,7 +328,7 @@ export async function startFrameGeneration(options: Options, report: (status: St
             syncStyle()
             draw(frame)
             if (!xe) pool.push(frame.pixels)
-            if (!canvas.isConnected && (xe || pending.length)) {
+            if (!canvas.isConnected && (xe || pending.length || phases.length === 1)) {
                 video.after(canvas)
                 resetCounters(now)
                 state.frameGeneration = 'active'

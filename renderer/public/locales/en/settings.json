@@ -3,6 +3,8 @@
   "codec_hint": "Choose Auto or a preferred H.264 profile. The performance overlay shows the negotiated codec.",
   "enhancements": "Video enhancements",
   "fg_title": "Frame generation",
+  "fg_multiplier": "Frame multiplier",
+  "fg_multiplier_desc": "Auto selects 2× to 4× based on game FPS and display refresh rate. Higher multipliers use more GPU power.",
   "fg_metal_desc": "Choose your own Lossless.dll. A copy is saved and converted on this Mac. No extra tools required.",
   "fg_metal_import": "Import and enable",
   "fg_metal_replace": "Replace file",
