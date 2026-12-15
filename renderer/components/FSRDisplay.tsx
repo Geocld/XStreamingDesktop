@@ -9,53 +9,29 @@ import {
   Slider,
 } from "@heroui/react";
 import { useTranslation } from "next-i18next";
-import { FSR_DISPLAY_KEY } from "../common/constans";
-
-const DEFAULT_OPTIONS = {
-  sharpness: 2,
-};
+import { defaultSharpness, getSharpness, saveSharpness } from "../common/fsrSettings";
 
 function FSRDisplay(props) {
   const { t } = useTranslation('cloud');
 
-  const [options, setOptions] = useState<any>(DEFAULT_OPTIONS);
+  const [sharpness, setSharpness] = useState(defaultSharpness);
 
-  useEffect(() => {
-    const _localOPtions = window.localStorage.getItem(FSR_DISPLAY_KEY);
+  useEffect(() => { setSharpness(getSharpness()); }, []);
 
-    let localOPtions: any = DEFAULT_OPTIONS;
-    if (_localOPtions) {
-      try {
-        localOPtions = JSON.parse(_localOPtions);
-      } catch {
-        localOPtions = DEFAULT_OPTIONS;
-      }
-    }
-    setOptions((prevOptions) => ({
-      ...prevOptions,
-      ...localOPtions,
-    }));
-  }, []);
+  const update = (value: number) => {
+    setSharpness(value);
+    props.onValueChange?.({ sharpness: value });
+  };
 
   const handleClose = () => {
     props.onClose && props.onClose();
   };
 
-  const handleReset = () => {
-    setOptions((prevOptions) => ({
-      ...prevOptions,
-      ...DEFAULT_OPTIONS,
-    }));
-    handleValueChange();
-  };
+  const handleReset = () => update(defaultSharpness);
 
   const handleConfirm = () => {
-    window.localStorage.setItem(FSR_DISPLAY_KEY, JSON.stringify(options));
+    saveSharpness(sharpness);
     props.onClose && props.onClose();
-  };
-
-  const handleValueChange = () => {
-    props.onValueChange && props.onValueChange(options);
   };
 
   return (
@@ -69,15 +45,9 @@ function FSRDisplay(props) {
               step={1}
               maxValue={10}
               minValue={0}
-              value={options.sharpness}
+              value={sharpness}
               className="max-w-md"
-              onChange={(value) => {
-                setOptions((prevOptions) => ({
-                  ...prevOptions,
-                  sharpness: value,
-                }));
-                handleValueChange();
-              }}
+              onChange={value => { if (typeof value === "number") update(value); }}
             />
 
           </ModalBody>

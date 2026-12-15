@@ -1,5 +1,6 @@
 appId: com.Geocld.xstreaming
 productName: XStreaming
+beforePack: native/video/intel.cjs
 copyright: Copyright © 2024 Geocld
 
 directories:
@@ -17,6 +18,17 @@ publish:
 
 # Mac OS configuration
 mac:
+  # The same arm64-only helper is copied to both halves of the Universal app.
+  x64ArchFiles: "**/video/build/metal/**"
+  extraResources:
+    - from: native/video
+      to: video
+      filter:
+        - build/metal/effects.node
+        - build/metal/libLSFGBridge.dylib
+        - build/metal/lsfg-metal
+        - build/metal/LICENSE-*
+        - LICENSE-lsfg-vk.md
   category: public.app-category.games
   # icon: "src/app/assets/images/icon.icns"
   target: 
@@ -36,6 +48,18 @@ dmg:
 
 # Windows configuration
 win:
+  extraResources:
+    - from: native/video
+      to: video
+      filter:
+        - build/Release/effects.node
+        - build/Release/video-worker.exe
+        - LICENSE-lsfg-vk.md
+        - LICENSE-OpenPlayer
+        - build/intel/libxell.dll
+        - build/intel/libxess_fg.dll
+        - build/intel/LICENSE.txt
+        - build/intel/third-party-programs.txt
   # icon: "src/app/assets/images/icon.ico"
   target:
     - "zip"

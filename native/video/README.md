@@ -1,0 +1,47 @@
+# Windows video verification
+
+Build on Windows x64 with Node 22.18, Python, Visual Studio C++ build tools and the Windows SDK. Run the commands from the repository root after installing dependencies. The native tests require a GPU and locally installed runtime files listed in the project README.
+
+- `npm run build:video` builds the N-API bridge and its separate worker. Use `npm run build -- --no-pack` to build the Electron preload and renderer as well.
+- `node tests/streamDimensions.cjs` runs the real player handshake against an in-memory channel. It checks that 1440p is requested once and that 1080p and HQ retain their existing requests.
+- `node native/video/test.cjs lsfg` verifies midpoint positions and resets at 720p and 1080p.
+- `node native/video/test.cjs xe` checks intermediate positions for the three CUDA multipliers. Use `node native/video/test.cjs intel` with `XSTREAMING_INTEL_XEFG_DIR` set to test Intel 2× separately.
+
+## Electron loopback
+
+The following PowerShell example sends a moving block at 30 FPS inside a 60 FPS WebRTC stream. It checks visible light and dark pixels, generated frames and changes to the position of the block on the output canvas. It does not contact Xbox.
+
+```powershell
+$env:MODES = 'intel2'
+$env:HEIGHT = '1440'
+$env:LOOPBACK = '1'
+$env:MOTION = '1'
+node node_modules/electron/cli.js native/video/smoke.cjs
+```
+
+Set `MODES` to a comma-separated list from `lsfg,intel2,xe2,xe4,xe6`. Set `PAUSE=1` to simulate a loading screen. The loopback uses H.264 if available. Set `VULKAN=1` to test the Vulkan path.
+
+## Automatic cadence
+
+Run `node tests/cadence.cjs` for the detector tests. Set `AUTO=1` in the loopback to detect 30 or 60 FPS from asynchronous luma samples (20,736 bytes per decoded frame). Use `CHANGE=1` with automatic detection to check 30 → 60 → 30, or use `SOURCE=60` alone with automatic detection for a constant 60 FPS source. Static scenes hold the last estimate. Before the first estimate the sampler runs at 30 FPS.
+
+Set `FSR=1` to include FSR in all modes. To compare against a previous build, set `BASELINE` to the path of its extracted preload.js and select a mode supported by that build. The motion test estimates frame age from block position at canvas capture. The result includes local encoding, transport, decoding and capture time. It cannot measure controller latency or physical display refresh.
+
+The XeFG integration uses video frames, flat depth and zero game motion vectors. Motion quality depends on the runtime and scene. A successful local loopback does not establish which codecs a remote Xbox will send.
+
+## Apple Silicon (macOS 15+)
+
+Use Xcode 16 or later, Swift 6 and a Node distribution with headers under `include/node`. The macOS prebuild fetches a pinned MIT-licensed [lsfg-metal](https://github.com/MaximKotliar/lsfg-metal/tree/80499f96bf27e9a34e0a29ae20217a4e14c6178d) revision and compiles the arm64 bridge and conversion tools. The Universal app loads them only in a native arm64 process. Windows and Linux do not run this step. For development, run `npm run build:metal` before starting Nextron.
+
+1. The build links [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross/tree/f11ba9f0b21ba8fc15153d50a2a1ae31ab1cf8f7) into the importer. Select **Import and enable** and choose your own Lossless.dll. The importer compiles only the required FP16 shaders with the system Metal API. A private copy in the app's user data folder allows automatic recovery if the cache in `~/Library/Caches/lsfg-metal/<hash>` is cleared. Do not distribute either file.
+2. Run `yarn build --mac --publish never`. Confirm the DMG contains the arm64 helpers under `Contents/Resources/video/build/metal`, but no DLL or translated shader library.
+3. Set `XSTREAMING_LSFG_DLL` to your own file and run `node tests/metal.cjs` to test import, replacement and the ordering of all intermediate frames at 2×, 3× and 4×. Run `node tests/metalFrames.cjs` to test automatic selection without a GPU. After import, run the H.264 loopback with the same DLL. Check the decoded height as well as the detected rate and the motion steps.
+
+```sh
+XSTREAMING_LSFG_DLL="/path/to/Lossless.dll" HEIGHT=1440 LOOPBACK=1 AUTO=1 MOTION=1 \
+  node node_modules/electron/cli.js native/video/smoke.cjs
+```
+
+Use `FSR=0` to test without upscaling. Set `METAL_FACTOR=4 EXPECT_FACTOR=4` to check manual 4×, or `REFRESH_HZ=90 EXPECT_FACTOR=3` to simulate automatic selection on a 90 Hz screen with 30 FPS input. This changes the test input only. Physical refresh still limits presentation.
+
+The macOS adapter waits for Metal to finish each frame in the renderer. GPU readback and processing time can affect responsiveness. Test in-game on the target Mac.

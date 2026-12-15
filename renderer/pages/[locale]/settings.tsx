@@ -6,6 +6,7 @@ import { useSettings } from "../../context/userContext";
 
 import Ipc from "../../lib/ipc";
 import Layout from "../../components/Layout";
+import VideoEnhancements from "../../components/VideoEnhancements";
 import SettingItem from "../../components/SettingItem";
 import Alert from "../../components/Alert";
 import getSettingsMetas from "../../common/settings";
@@ -243,6 +244,10 @@ function Settings() {
                 </CardBody>
               </Card>
             </div>
+          </Tab>
+
+          <Tab key="Enhancements" title={t("enhancements")}>
+            <VideoEnhancements />
           </Tab>
 
           <Tab key="Gamepad" title={t("Gamepad")}>
