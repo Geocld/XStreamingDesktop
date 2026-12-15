@@ -2,7 +2,7 @@ import { useState, useEffect } from "react";
 import { useTranslation } from "next-i18next";
 import { useSettings } from "../context/userContext";
 
-type FrameRates = { engine: string, input: number, output: number, display: number, detected?: number }
+type FrameRates = { input: number, output: number }
 
 function frameRates(): FrameRates | undefined {
   const raw = document.getElementById("video-effects")?.dataset.rates;
@@ -69,19 +69,12 @@ function Perform({ xPlayer, connectState }) {
   }
 
   const rates: FrameRates = performance.effects;
+  const fps = rates ? `${rates.input}+(${rates.output})` : performance.fps ?? "--";
   const details = [
-    Number(settings.resolution) === 1440 && t("resolution_target", { height: 1440 }),
     performance.codec,
-    t("fg_stream") + " " + (performance.fps ?? "--"),
+    `FPS: ${fps}`,
     !rates && performance.effectState === 'waiting' && t('fg_waiting'),
     !rates && performance.effectState === 'fallback' && t('fg_fallback'),
-    ...(rates ? [
-      rates.engine,
-      rates.detected !== undefined && t("fg_detected", { fps: rates.detected || '…' }),
-      t("fg_input") + " " + rates.input,
-      t("fg_output") + " " + rates.output,
-      t("fg_display") + " " + rates.display,
-    ] : []),
   ].filter(Boolean);
 
   return (

@@ -355,11 +355,6 @@ export default class Application {
           "[authenticationCompleted()] Failed to retrieve user profile:",
           error
         );
-        dialog.showMessageBox({
-          message:
-            "Error: Failed to retrieve user profile:" + JSON.stringify(error),
-          type: "error",
-        });
       });
   }
 

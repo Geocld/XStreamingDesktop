@@ -1,8 +1,8 @@
 {
   "fg_detected": "Auto {{fps}} FPS",
   "resolution_target": "Requested {{height}}p",
-  "fg_waiting": "Waiting for frames · Original video",
-  "fg_fallback": "Generation stopped · Original video",
+  "fg_waiting": "Frame generation waiting",
+  "fg_fallback": "Frame generation off",
   "fg_stream": "Stream FPS",
   "fg_input": "Source samples",
   "fg_output": "After generation",

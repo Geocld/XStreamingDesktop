@@ -249,6 +249,7 @@ function Stream() {
   const [streamingType, setStreamingType] = useState('');
   const [consoleId, setConsoleId] = useState('');
   const connectStateRef = useRef("");
+  const connectedSessionRef = useRef("");
   const keepaliveInterval = useRef(null);
   const streamStateInterval = useRef(null);
   const systemMessageTransactionRef = useRef<any>(null);
@@ -814,7 +815,13 @@ function Stream() {
       }
 
       xPlayer.setConnectFailHandler(() => {
-        // Not connected
+        // The player restarts ICE before invoking this callback. During an
+        // active stream, let that recovery run instead of treating a
+        // transient ICE failure as an initial NAT traversal failure.
+        if (connectedSessionRef.current === sessionId) {
+          console.warn("ICE connection failed after streaming started; waiting for recovery");
+          return;
+        }
         reportConnectError(
           t(
             "NAT failed. If you are trying to stream remotely, please ensure that you have a public IPV4/6 address and that your router has port forwarding enabled for ports 9002/3074."
@@ -911,6 +918,7 @@ function Stream() {
         connectStateRef.current = event.state;
 
         if (event.state === "connected") {
+          connectedSessionRef.current = sessionId;
           setLoadingText(t("Connected"));
 
           if (settings.fsr && (!window.videoEffects || !frameGenerator(settings.frame_generation))) {
