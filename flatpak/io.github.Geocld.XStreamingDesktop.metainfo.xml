@@ -34,6 +34,13 @@
     </screenshot>
   </screenshots>
   <releases>
+    <release version="1.11.0" date="2026-12-15">
+      <description>
+          <ul>
+            <li>Optimize connection and display.</li>
+          </ul>
+      </description>
+    </release>
     <release version="1.10.3" date="2026-11-03">
       <description>
           <ul>
