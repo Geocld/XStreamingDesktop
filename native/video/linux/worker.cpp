@@ -1,5 +1,5 @@
-// One process per stream configuration. Windows uses shared memory, Linux
-// uses a count byte followed by RGBA frames. Both return earliest phase first.
+// One process per stream configuration. Linux can exchange pixels via an
+// inherited tmpfs file or use framed pipes. Return earliest phase first.
 #include <volk.h>
 #include "core/instance.hpp"
 #include "v3_1/context.hpp"
@@ -10,9 +10,15 @@
 #include <stdexcept>
 #ifdef _WIN32
 #include "../effects.h"
+#else
+#include <unistd.h>
+#include <string_view>
 #endif
 
 using namespace LSFG;
+#ifdef XS_DMABUF
+void directStream(Vulkan&, VkInstance, uint32_t parent);
+#endif
 
 static void sync(VkCommandBuffer cmd, VkPipelineStageFlags src, VkPipelineStageFlags dst,
                  VkAccessFlags before, VkAccessFlags after) {
@@ -99,11 +105,22 @@ static void run(unsigned width, unsigned height, unsigned count, auto readFrame,
     if (!count) return; // import check
     vk.generationCount = count;
     vk.flowScale = 1;
+#ifndef _WIN32
+    // Scale optical flow only. The generated image stays at the input extent.
+    if (const char* scale = std::getenv("XS_LSFG_FLOW")) {
+        if (std::string_view(scale) == "75") vk.flowScale = 4.0f / 3.0f;
+        if (std::string_view(scale) == "50") vk.flowScale = 2.0f;
+    }
+#endif
     vk.commandPool = Core::CommandPool(vk.device);
     vk.descriptorPool = Core::DescriptorPool(vk.device);
-    vk.resources = Pool::ResourcePool(false, 1);
+    vk.resources = Pool::ResourcePool(false, vk.flowScale);
     vk.shaders = Pool::ShaderPool(shader, vk.device.getFP16Support());
+#ifdef XS_DMABUF
+    directStream(vk, instance.handle(), width);
+#else
     stream(vk, {width, height}, readFrame, writeFrames, readbackMask);
+#endif
 }
 
 #ifdef _WIN32
@@ -151,22 +168,34 @@ int wmain(int argc, wchar_t** argv) {
 }
 #else
 int main(int argc, char** argv) try {
-    if (argc != 2 && argc != 5) return 2;
+#ifdef XS_DMABUF
+    if (argc != 3 || setenv("LSFG_DLL", argv[1], 1)) return 2;
+    run(std::stoul(argv[2]), 0, 1, nullptr, nullptr);
+#else
+    const bool shared = argc == 6 && std::string_view(argv[5]) == "--shm";
+    if (argc != 2 && argc != 5 && !shared) return 2;
     const auto length = std::filesystem::file_size(argv[1]);
     if (!length || length > 64 * 1024 * 1024 || setenv("LSFG_DLL", argv[1], 1)) return 2;
     unsigned width = 0, height = 0, count = 0;
-    if (argc == 5) {
+    if (argc == 5 || shared) {
         width = std::stoul(argv[2]);
         height = std::stoul(argv[3]);
         count = std::stoul(argv[4]);
         if (width < 128 || height < 128 || width > 4096 || height > 4096 || !count || count > 3) return 2;
     }
-    run(width, height, count, [](void* data, size_t bytes) {
+    run(width, height, count, [shared](void* data, size_t bytes) {
+        if (shared) return std::getchar() == 1 && pread(3, data, bytes, 0) == ssize_t(bytes);
         return std::fread(data, 1, bytes, stdin) == bytes;
-    }, [](const void* data, size_t bytes, size_t n) {
+    }, [shared](const void* data, size_t bytes, size_t n) {
+        if (shared) {
+            if (n && pwrite(3, data, bytes * n, 0) != ssize_t(bytes * n)) return false;
+            return std::fputc(n, stdout) != EOF && !std::fflush(stdout);
+        }
         return std::fputc(n, stdout) != EOF && (!n || std::fwrite(data, bytes, n, stdout) == n)
             && !std::fflush(stdout);
     });
+#endif
+    return 0;
 } catch (const std::exception& e) {
     std::fprintf(stderr, "LSFG Vulkan: %s\n", e.what());
     return 1;

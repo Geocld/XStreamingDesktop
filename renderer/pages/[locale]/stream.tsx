@@ -697,6 +697,11 @@ function Stream() {
     }, 100);
 
     if (xPlayer !== undefined) {
+      const tap = window.videoEffects?.compressedVideo;
+      const direct = tap && settings.frame_generation === "lsfg" && !settings.fsr && !settings.video_format &&
+        Number(settings.frame_generation_fps) === 30 && Number(settings.metal_factor) === 2 &&
+        "createEncodedStreams" in RTCRtpReceiver.prototype && "createEncodedStreams" in RTCRtpSender.prototype;
+      if (direct) xPlayer._webrtcConfiguration.encodedInsertableStreams = true;
       const server_url: any = router.query.server_url;
       const server_username: any = router.query.server_username;
       const server_credential: any = router.query.server_credential;
@@ -713,6 +718,40 @@ function Stream() {
         xPlayer.bind();
       }
 
+      if (direct) {
+        window.videoEffects.prepareVideo();
+        const pc = xPlayer._webrtcClient;
+        let nativeOwnsVideo = false, lastRequest = -Infinity;
+        for (const endpoint of [...pc.getReceivers(), ...pc.getSenders()]) {
+          const {readable, writable} = (endpoint as any).createEncodedStreams();
+          const stream = endpoint instanceof RTCRtpReceiver && endpoint.track.kind === 'video'
+            ? readable.pipeThrough(new TransformStream({
+                transform(frame, controller) {
+                  const key = frame.type === "key";
+                  try {
+                    if (tap(new Uint8Array(frame.data), frame.timestamp, key)) {
+                      nativeOwnsVideo = true;
+                      return;
+                    }
+                  } catch { /* Restore browser decoding below. */ }
+                  // After a handoff Chromium has no valid reference frames.
+                  // Request an IDR immediately, without touching audio or ICE.
+                  if (nativeOwnsVideo && !key) {
+                    const now = performance.now();
+                    if (now - lastRequest > 500) {
+                      lastRequest = now;
+                      try { xPlayer.getChannelProcessor("control")?.requestKeyframeRequest(); }
+                      catch { /* The player also requests a periodic IDR. */ }
+                    }
+                    return;
+                  }
+                  nativeOwnsVideo = false;
+                  controller.enqueue(frame);
+                }
+              })) : readable;
+          stream.pipeTo(writable).catch(() => {});
+        }
+      }
       console.log("streamType:", streamType);
       console.log("serverId:", serverId);
       console.log("settings:", settings);

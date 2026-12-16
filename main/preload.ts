@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, shell } from 'electron'
 import pkg from '../package.json'
-import { startFrameGeneration, stopFrameGeneration, setSharpness, videoRuntime, hasVulkanWorker } from './videoEffects'
+import { startFrameGeneration, stopFrameGeneration, setSharpness, videoRuntime, hasVulkanWorker, directPath } from './videoEffects'
+import { compressedVideo, prepareVideo } from './dma'
 
 export const Preload = {
 
@@ -81,6 +82,7 @@ const vulkan = process.platform === 'linux' && hasVulkanWorker()
 if (process.platform === 'win32' || metal || vulkan) {
     contextBridge.exposeInMainWorld('videoEffects', {
         metal, vulkan,
+        ...(directPath ? { compressedVideo, prepareVideo } : {}),
         windowsVulkan: process.platform === 'win32' && hasVulkanWorker(),
         start: startFrameGeneration,
         stop: stopFrameGeneration,

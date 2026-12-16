@@ -5,6 +5,7 @@ import { basename, join } from 'node:path'
 
 export type Engine = 'lsfg' | 'intel' | 'cuda'
 export type RuntimeInfo = {
+    xid?: number
     path: string, custom: boolean, status: 'missing' | 'ready' | 'invalid', rejected?: boolean, refreshHz?: number
 }
 

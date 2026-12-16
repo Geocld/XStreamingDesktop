@@ -1,0 +1,21 @@
+#version 450
+// Two DRM PRIME layers exported from the same VA decode surface.
+layout(local_size_x=16, local_size_y=16) in;
+layout(binding=0) uniform sampler2D luma;
+layout(binding=1) uniform sampler2D chroma;
+layout(binding=2, rgba8) writeonly uniform image2D dest;
+layout(push_constant) uniform Params { int fullRange; int sd; };
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (any(greaterThanEqual(p, imageSize(dest)))) return;
+    float y = texelFetch(luma, p, 0).r;
+    vec2 uv = texelFetch(chroma, p / 2, 0).rg - vec2(128.0/255.0);
+    if (fullRange == 0) {
+        y = (y - 16.0/255.0) * (255.0/219.0);
+        uv *= 255.0/224.0;
+    }
+    vec3 rgb = sd != 0
+        ? vec3(y + 1.402*uv.y, y - .344136*uv.x - .714136*uv.y, y + 1.772*uv.x)
+        : vec3(y + 1.5748*uv.y, y - .187324*uv.x - .468124*uv.y, y + 1.8556*uv.x);
+    imageStore(dest, p, vec4(rgb, 1.0));
+}

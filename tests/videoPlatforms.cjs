@@ -1,0 +1,89 @@
+// Run after building the Electron preload. Exercise routing with a stub
+// addon even on hosts that cannot load the other platform's native code.
+const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
+const vm = require('node:vm')
+const { EventEmitter } = require('node:events')
+const { PassThrough } = require('node:stream')
+const bundle = fs.readFileSync(path.resolve(__dirname, '../app/preload.js'), 'utf8')
+
+async function check(platform, arch, enabled) {
+  const api = {}
+  const native = []
+  const noop = () => {}
+  const input = []
+  const worker = Object.assign(new EventEmitter(), {
+    stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: noop,
+  })
+  worker.stdin.on('data', data => input.push(data))
+  const mock = {
+    contextBridge: { exposeInMainWorld: (name, value) => { api[name] = value } },
+    ipcRenderer: { invoke: async () => ({path: 'test.dll', status: 'ready', refreshHz: 60, xid: 123}) },
+  }
+  const context = {
+    module: {exports: {}}, exports: {}, console, __dirname, performance, Buffer, Uint8Array, setInterval, clearInterval,
+    process: { platform, arch, getSystemVersion: () => '15.1', resourcesPath: '/app',
+      env: { XS_DMABUF: enabled ? '1' : '0', XS_LSFG_FLOW: '75' } },
+    require(name) {
+      if (name === 'electron') return mock
+      if (name === 'node:fs') return { ...fs, existsSync: () => true }
+      if (name.endsWith('.node')) { native.push(name.replaceAll('\\','/')); return noop }
+      if (name === 'node:child_process') return { spawn(binary) {
+        assert.ok(platform === 'linux' && enabled)
+        assert.ok(binary.endsWith('lsfg-dmabuf'))
+        return worker
+      } }
+      return require(name)
+    },
+    window: { addEventListener: noop, removeEventListener: noop },
+    document: { documentElement: { dataset: {} }, body: {appendChild: noop}, querySelector: () => null, createElement: () => ({
+      getContext: () => ({}), addEventListener: noop, remove: noop,
+    }) },
+    requestAnimationFrame: () => 1, cancelAnimationFrame: noop,
+  }
+  context.global = context
+  vm.runInNewContext(bundle, context)
+  const video = api.videoEffects
+  if (platform === 'darwin' && arch !== 'arm64') return assert.equal(video, undefined)
+  assert.equal(video.metal, platform === 'darwin')
+  assert.equal(video.windowsVulkan, platform === 'win32')
+  assert.equal(video.vulkan, platform === 'linux')
+  for (const method of ['prepareVideo', 'compressedVideo'])
+    assert.equal(typeof video[method], platform === 'linux' && enabled ? 'function' : 'undefined')
+  if (platform !== 'linux') {
+    const statuses = []
+    await video.start({mode:'lsfg', fps:30, lsfgFactor:2, fsr:false, sharpness:2}, s=>statuses.push(s))
+    assert.deepEqual(statuses, [])
+    assert.equal(native.length, 1)
+    assert.ok(native[0].endsWith(platform === 'darwin' ? '/metal/effects.node' : '/Release/effects.node'))
+  } else if (enabled) {
+    const unit = new Uint8Array([0, 0, 1, 0x65])
+    video.prepareVideo()
+    await video.start({mode:'lsfg', fps:30, lsfgFactor:2, fsr:false, sharpness:2}, noop)
+    try {
+      assert.equal(video.compressedVideo(unit, 1, false), false)
+      assert.equal(video.compressedVideo(unit, 2, true), true)
+      assert.equal(video.compressedVideo(unit, 3, false), true)
+      const packets = Buffer.concat(input)
+      assert.equal(packets.length, 40)
+      assert.equal(packets.readUInt32LE(0), 4)
+      assert.equal(packets.readUInt32LE(4), 2)
+      assert.equal(packets.readUInt32LE(24), 3)
+      assert.deepEqual(packets.subarray(16,20), Buffer.from(unit))
+    } finally {
+      video.stop()
+    }
+    assert.equal(video.compressedVideo(unit, 4, true), false)
+  }
+}
+
+;(async () => {
+  for (const enabled of [false,true]) {
+    await check('linux','x64',enabled)
+    await check('win32','x64',enabled)
+    await check('darwin','arm64',enabled)
+    await check('darwin','x64',enabled)
+  }
+  console.log('Preload platform isolation passed')
+})().catch(error => {console.error(error);process.exitCode=1})

@@ -132,7 +132,9 @@ export default class Application {
       if (lsfgOnly) {
         const path = custom || process.env.XSTREAMING_LSFG_DLL || ''
         const refreshHz = screen.getDisplayMatching(win.getBounds()).displayFrequency
-        return { path, custom: !!custom, status: await lsfgRuntime(lsfgDir, path, vulkan), rejected, refreshHz }
+        const xid = vulkan && process.env.XS_DMABUF === '1' && process.env.DISPLAY
+          ? win.getNativeWindowHandle().readUInt32LE(0) : undefined
+        return { path, custom: !!custom, status: await lsfgRuntime(lsfgDir, path, vulkan), rejected, refreshHz, xid }
       }
       const path = custom || defaultRuntime(key, process.resourcesPath)
       const refreshHz = screen.getDisplayMatching(win.getBounds()).displayFrequency

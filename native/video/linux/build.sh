@@ -14,8 +14,16 @@ src=../build/lsfg-vk-mit
 mkdir -p "$src"
 tar -xzf "$archive" --strip-components=1 -C "$src"
 patch -s -d "$src" -p1 < stream.patch
-cmake -S . -B ../build/vk-objects -DCMAKE_BUILD_TYPE=Release
+if [[ "${XS_DMABUF:-OFF}" = ON ]]; then
+    patch -s -d "$src" -p1 < dmabuf.patch
+fi
+cmake -S . -B ../build/vk-objects -DCMAKE_BUILD_TYPE=Release -DXS_DMABUF="${XS_DMABUF:-OFF}"
 cmake --build ../build/vk-objects --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
 cp ../build/vk-objects/lsfg-worker ../build/linux/
+if [[ "${XS_DMABUF:-OFF}" = ON ]]; then
+    cp ../build/vk-objects/lsfg-dmabuf ../build/linux/
+else
+    rm -f ../build/linux/lsfg-dmabuf
+fi
 cp "$src/framegen/LICENSE.md" ../build/linux/LICENSE-lsfg-vk.md
 sed -n '/Copyright (c) 2018-2025 Arseny/,$p' "$src/framegen/include/thirdparty/volk.h" > ../build/linux/LICENSE-volk

@@ -4,6 +4,7 @@ import type {} from 'electron'
 import { ipcRenderer } from 'electron'
 
 import { vulkanWorker } from './vulkanWorker'
+import { directVideo, hasVideoTap } from './dma'
 import { lsfgMultiplier, lsfgPhases } from './lsfgFrames'
 import { createFsr } from './fsr'
 import { createCadenceProbe } from './cadenceProbe'
@@ -48,9 +49,12 @@ export function setSharpness(value: number) {
     if (Number.isFinite(value)) sharpness = Math.max(0, Math.min(10, value))
 }
 
-// Everything from the video callback through presentation stays in the
-// isolated preload world. No handles or pixels cross contextBridge.
-export async function startFrameGeneration(options: Options, report: (status: Status) => void) {
+// Only the optional H.264 tap crosses contextBridge. The native child
+// receives its parent window ID and DLL path from the main process.
+export const directPath = process.platform === 'linux' && process.env.XS_DMABUF === '1' &&
+    existsSync(binaryPath('build/linux/lsfg-dmabuf'))
+
+export async function startFrameGeneration(options: Options, report: (status: Status) => void, retry = false) {
     stopSession?.()
     const session = ++generation
     const { mode, fsr } = options
@@ -77,6 +81,15 @@ export async function startFrameGeneration(options: Options, report: (status: St
         return
     }
     const runtime = info.path
+    if (!retry && directPath && info.xid && hasVideoTap() && options.fps === 30 && options.lsfgFactor === 2 && !fsr) {
+        stopSession = directVideo(binaryPath('build/linux/lsfg-dmabuf'), runtime, info.xid, () => {
+            state.frameGeneration = 'active'
+            report('active')
+        }, () => {
+            if (session === generation) void startFrameGeneration(options, report, true)
+        })
+        return
+    }
     canvas.id = 'video-effects'
     const context = fsr ? null : canvas.getContext('2d', { alpha: false })
     let probe: ReturnType<typeof createCadenceProbe>
@@ -90,6 +103,8 @@ export async function startFrameGeneration(options: Options, report: (status: St
     let vulkanConfig = ''
     let animation = 0, callback = 0
     let lastSource = -Infinity, lastDisplay = -Infinity
+    let nextSample = -Infinity
+    const paced = linux && options.fps === 30
     let lastResult = performance.now(), since = lastResult
     let displayed = 0, accepted = 0, baseline = 0
     const hz = info.refreshHz || 60
@@ -115,6 +130,7 @@ export async function startFrameGeneration(options: Options, report: (status: St
         pending.length = 0
         pool.length = 0
         lastSource = lastDisplay = -Infinity
+        nextSample = -Infinity
         probe?.reset()
         vulkanConfig = ''
         generate?.()
@@ -209,7 +225,10 @@ export async function startFrameGeneration(options: Options, report: (status: St
         let gap = time - lastSource
         // Sample 30 fps games transported as repeated 60 Hz frames on the
         // media timeline, independent of the monitor's refresh rate.
-        if (busy || document.hidden || (!auto && gap >= 0 && gap < 750 / fps)) {
+        // Anchor the 30 Hz sampler to the media timeline. A late 60 Hz
+        // delivery should not move all subsequent deadlines by half a frame.
+        const early = paced ? time < nextSample - 250 / fps : gap < 750 / fps
+        if (busy || document.hidden || (!auto && gap >= 0 && early)) {
             decoded?.close()
             return
         }
@@ -243,6 +262,11 @@ export async function startFrameGeneration(options: Options, report: (status: St
                         resetCounters(performance.now())
                     }
                     if (gap >= 0 && gap < 750 / fps) return
+                }
+                if (paced) {
+                    const interval = 1000 / fps
+                    nextSample = gap < 0 || time - nextSample > interval * 0.75
+                        ? time + interval : nextSample + interval
                 }
                 lastSource = time
                 source = buffer(bytes)
@@ -295,7 +319,10 @@ export async function startFrameGeneration(options: Options, report: (status: St
                 xeReady ||= valid
             } else {
                 // Bound latency to one pair, even on an overloaded display.
-                if (pending.length >= phases.length || !valid) {
+                if (paced && valid) {
+                    // Absorb one early pair without throwing away both phases.
+                    while (pending.length > phases.length) pool.push(pending.shift().pixels)
+                } else if (pending.length >= phases.length || !valid) {
                     for (const frame of pending) pool.push(frame.pixels)
                     pending.length = 0
                 }

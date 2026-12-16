@@ -80,6 +80,7 @@ linux:
       to: video
       filter:
         - build/linux/lsfg-worker
+        - build/linux/lsfg-dmabuf
         - build/linux/LICENSE-*
   category: Game
   target:

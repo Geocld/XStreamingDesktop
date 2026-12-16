@@ -2,7 +2,8 @@ import { useState, useEffect } from "react";
 import { useTranslation } from "next-i18next";
 import { useSettings } from "../context/userContext";
 
-type FrameRates = { engine: string, detected?: number, input: number, output: number, display: number }
+type FrameRates = { engine: string, detected?: number, input: number, output: number, display: number,
+  direct?: { width: number, height: number, decode: number, dropped: number } }
 
 function frameRates(): FrameRates | undefined {
   const raw = document.getElementById("video-effects")?.dataset.rates;
@@ -46,9 +47,12 @@ function Perform({ xPlayer, connectState }) {
         xPlayer.getStreamState(),
         negotiatedVideo(xPlayer._webrtcClient).catch(() => undefined),
       ]);
+      const effects = frameRates();
+      const va = effects?.direct;
       if (!disposed) setPerformance({
-        ...perf, effects: frameRates(), effectState: document.documentElement.dataset.frameGeneration,
-        codec: video?.codec, resolution: video?.resolution || perf.resolution,
+        ...perf, effects, effectState: document.documentElement.dataset.frameGeneration,
+        codec: video?.codec, resolution: va ? va.width + " × " + va.height : video?.resolution || perf.resolution,
+        ...(va ? { fps: Math.round(va.decode), fl: String(va.dropped), decode: "--" } : {}),
       });
     };
     const refresh = () => update().catch(() => { /* peer disconnected */ });

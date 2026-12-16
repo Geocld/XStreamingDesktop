@@ -1,0 +1,50 @@
+--- a/framegen/src/core/instance.cpp
++++ b/framegen/src/core/instance.cpp
+@@ -12,4 +12,7 @@
+
+ const std::vector<const char*> requiredExtensions = {
++#ifdef XS_DMABUF
++    "VK_KHR_surface", "VK_KHR_xcb_surface",
++#endif
+
+ };
+--- a/framegen/src/core/device.cpp
++++ b/framegen/src/core/device.cpp
+@@ -15,4 +15,8 @@
+
+ const std::vector<const char*> requiredExtensions = {
++#ifdef XS_DMABUF
++    "VK_KHR_external_memory_fd", "VK_EXT_external_memory_dma_buf", "VK_EXT_image_drm_format_modifier",
++    "VK_EXT_queue_family_foreign", "VK_KHR_swapchain",
++#endif
+     "VK_EXT_robustness2"
+ };
+@@ -71,4 +75,8 @@
+     std::optional<uint32_t> computeFamilyIdx;
+     for (uint32_t i = 0; i < familyCount; ++i) {
++#ifdef XS_DMABUF
++        if (!(queueFamilies[i].queueFlags & VK_QUEUE_GRAPHICS_BIT)) continue;
++        if (computeFamilyIdx) break;
++#endif
+         if (queueFamilies[i].queueFlags & VK_QUEUE_COMPUTE_BIT)
+             computeFamilyIdx = i;
+--- a/framegen/v3.1_src/context.cpp
++++ b/framegen/v3.1_src/context.cpp
+@@ -18,10 +18,15 @@
+         VkExtent2D extent, VkFormat format) {
+     // import input images
++#ifdef XS_DMABUF
++    constexpr auto inputUsage=VK_IMAGE_USAGE_TRANSFER_DST_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT;
++#else
++    constexpr auto inputUsage=VK_IMAGE_USAGE_TRANSFER_DST_BIT;
++#endif
+     this->inImg_0 = Core::Image(vk.device, extent, format,
+-        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
++        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | inputUsage,
+         VK_IMAGE_ASPECT_COLOR_BIT);
+     this->inImg_1 = Core::Image(vk.device, extent, format,
+-        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
++        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | inputUsage,
+         VK_IMAGE_ASPECT_COLOR_BIT);
+
+     // prepare render data
