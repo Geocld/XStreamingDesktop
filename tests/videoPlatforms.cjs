@@ -8,7 +8,8 @@ const { EventEmitter } = require('node:events')
 const { PassThrough } = require('node:stream')
 const bundle = fs.readFileSync(path.resolve(__dirname, '../app/preload.js'), 'utf8')
 
-async function check(platform, arch, enabled) {
+async function check(platform, arch, scenario = 'auto') {
+  const enabled = ['auto', 'opt-in', 'failed', 'exit', 'no-xid', 'spawn-error'].includes(scenario)
   const api = {}
   const native = []
   const noop = () => {}
@@ -19,26 +20,33 @@ async function check(platform, arch, enabled) {
   worker.stdin.on('data', data => input.push(data))
   const mock = {
     contextBridge: { exposeInMainWorld: (name, value) => { api[name] = value } },
-    ipcRenderer: { invoke: async () => ({path: 'test.dll', status: 'ready', refreshHz: 60, xid: 123}) },
+    ipcRenderer: { invoke: async () => ({path: 'test.dll', status: 'ready', refreshHz: 60, xid: scenario === 'no-xid' ? undefined : 123}) },
   }
   const context = {
     module: {exports: {}}, exports: {}, console, __dirname, performance, Buffer, Uint8Array, setInterval, clearInterval,
     process: { platform, arch, getSystemVersion: () => '15.1', resourcesPath: '/app',
-      env: { XS_DMABUF: enabled ? '1' : '0', XS_LSFG_FLOW: '75' } },
+      env: { DISPLAY: scenario === 'headless' ? '' : ':0',
+        XS_DMABUF: scenario === 'off' ? '0' : scenario === 'opt-in' ? '1' : undefined } },
     require(name) {
       if (name === 'electron') return mock
-      if (name === 'node:fs') return { ...fs, existsSync: () => true }
+      if (name === 'node:fs') return { ...fs, existsSync: () => true,
+        readdirSync: () => scenario === 'no-gpu' ? ['card0'] : ['renderD128'],
+        accessSync(file) {
+          if (scenario === 'missing' && file.endsWith('lsfg-dmabuf')) throw Error('ENOENT')
+          if (scenario === 'denied' && file.startsWith('/dev/')) throw Error('EACCES')
+        } }
       if (name.endsWith('.node')) { native.push(name.replaceAll('\\','/')); return noop }
       if (name === 'node:child_process') return { spawn(binary) {
         assert.ok(platform === 'linux' && enabled)
         assert.ok(binary.endsWith('lsfg-dmabuf'))
+        if (scenario === 'spawn-error') throw Error('spawn failed')
         return worker
       } }
       return require(name)
     },
     window: { addEventListener: noop, removeEventListener: noop },
     document: { documentElement: { dataset: {} }, body: {appendChild: noop}, querySelector: () => null, createElement: () => ({
-      getContext: () => ({}), addEventListener: noop, remove: noop,
+      dataset: {}, getContext: () => ({}), addEventListener: noop, remove: noop,
     }) },
     requestAnimationFrame: () => 1, cancelAnimationFrame: noop,
   }
@@ -60,11 +68,29 @@ async function check(platform, arch, enabled) {
   } else if (enabled) {
     const unit = new Uint8Array([0, 0, 1, 0x65])
     video.prepareVideo()
-    await video.start({mode:'lsfg', fps:30, lsfgFactor:2, fsr:false, sharpness:2}, noop)
+    const statuses = []
+    await video.start({mode:'lsfg', fps:30, lsfgFactor:2, fsr:false, sharpness:2}, s=>statuses.push(s))
     try {
+      if (scenario === 'no-xid' || scenario === 'spawn-error') {
+        assert.equal(video.compressedVideo(unit, 1, true), null)
+        return
+      }
       assert.equal(video.compressedVideo(unit, 1, false), false)
-      assert.equal(video.compressedVideo(unit, 2, true), true)
+      assert.equal(video.compressedVideo(unit, 2, true), false)
+      worker.stdout.write('{"input":30,"output":60,"display":60}\n')
+      assert.deepEqual(statuses, [])
+      if (scenario === 'failed') {
+        worker.emit('error', Error('missing VA decoder'))
+        assert.equal(video.compressedVideo(unit, 3, false), null)
+        return
+      }
+      worker.stdout.write('{"presented":true}\n')
+      assert.deepEqual(statuses, ['active'])
       assert.equal(video.compressedVideo(unit, 3, false), true)
+      if (scenario === 'exit') {
+        worker.emit('exit', 1)
+        assert.equal(video.compressedVideo(unit, 4, false), null)
+      }
       const packets = Buffer.concat(input)
       assert.equal(packets.length, 40)
       assert.equal(packets.readUInt32LE(0), 4)
@@ -74,16 +100,16 @@ async function check(platform, arch, enabled) {
     } finally {
       video.stop()
     }
-    assert.equal(video.compressedVideo(unit, 4, true), false)
+    assert.equal(video.compressedVideo(unit, 4, true), null)
   }
 }
 
 ;(async () => {
-  for (const enabled of [false,true]) {
-    await check('linux','x64',enabled)
-    await check('win32','x64',enabled)
-    await check('darwin','arm64',enabled)
-    await check('darwin','x64',enabled)
+  for (const scenario of ['auto','opt-in','off','missing','headless','no-gpu','denied','no-xid','failed','exit','spawn-error']) {
+    await check('linux','x64',scenario)
   }
+  await check('win32','x64')
+  await check('darwin','arm64')
+  await check('darwin','x64')
   console.log('Preload platform isolation passed')
 })().catch(error => {console.error(error);process.exitCode=1})

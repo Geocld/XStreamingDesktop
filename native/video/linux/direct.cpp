@@ -217,9 +217,12 @@ struct Presenter {
         instance(ins), vk(v), device(v.device.handle()), parent(xid) {
         x = xcb_connect(nullptr,nullptr);
         require(!xcb_connection_has_error(x), "X11 connection");
+        const auto* shapeExtension=xcb_get_extension_data(x,&xcb_shape_id);
+        require(shapeExtension && shapeExtension->present, "X11 Shape unavailable");
         window = xcb_generate_id(x);
-        xcb_create_window(x,XCB_COPY_FROM_PARENT,window,parent,0,0,64,64,0,
+        auto created=xcb_create_window_checked(x,XCB_COPY_FROM_PARENT,window,parent,0,0,64,64,0,
             XCB_WINDOW_CLASS_INPUT_OUTPUT,XCB_COPY_FROM_PARENT,0,nullptr);
+        require(!xcb_request_check(x,created), "Invalid X11 parent");
         xcb_shape_rectangles(x,XCB_SHAPE_SO_SET,XCB_SHAPE_SK_INPUT,0,window,0,0,0,nullptr);
         xcb_flush(x);
         auto create = reinterpret_cast<PFN_vkCreateXcbSurfaceKHR>(vkGetInstanceProcAddr(ins,"vkCreateXcbSurfaceKHR"));
@@ -473,7 +476,7 @@ void directStream(Vulkan& vk,VkInstance instance,uint32_t parent) {
     std::unique_ptr<LSFG_3_1::Context> ctx;
     VkExtent2D size{};
     uint64_t last=0;
-    bool warm=false,visible=false;
+    bool warm=false,visible=false,confirmed=false;
     auto due=Clock::now();
     Stats stats;
     uint32_t sequence=0,dropped=0;
@@ -553,6 +556,13 @@ void directStream(Vulkan& vk,VkInstance instance,uint32_t parent) {
             };
             if(pair) show(ctx->output(0));
             show(input);
+            // Only take over after real VA decode, DMA import, interpolation
+            // and presentation of both phases succeeded on this device.
+            if(pair && !confirmed) {
+                std::puts(R"({"presented":true})");
+                std::fflush(stdout);
+                confirmed=true;
+            }
         }
         stats.report(feed,size,dropped);
     }

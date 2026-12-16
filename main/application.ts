@@ -132,8 +132,10 @@ export default class Application {
       if (lsfgOnly) {
         const path = custom || process.env.XSTREAMING_LSFG_DLL || ''
         const refreshHz = screen.getDisplayMatching(win.getBounds()).displayFrequency
-        const xid = vulkan && process.env.XS_DMABUF === '1' && process.env.DISPLAY
-          ? win.getNativeWindowHandle().readUInt32LE(0) : undefined
+        const handle = vulkan && process.env.DISPLAY && !settings.force_software_decode &&
+          ElectronApp.commandLine.getSwitchValue('ozone-platform') !== 'wayland'
+          ? win.getNativeWindowHandle() : undefined
+        const xid = handle?.length >= 4 ? handle.readUInt32LE(0) : undefined
         return { path, custom: !!custom, status: await lsfgRuntime(lsfgDir, path, vulkan), rejected, refreshHz, xid }
       }
       const path = custom || defaultRuntime(key, process.resourcesPath)

@@ -698,7 +698,7 @@ function Stream() {
 
     if (xPlayer !== undefined) {
       const tap = window.videoEffects?.compressedVideo;
-      const direct = tap && settings.frame_generation === "lsfg" && !settings.fsr && !settings.video_format &&
+      const direct = tap && !settings.force_software_decode && settings.frame_generation === "lsfg" && !settings.fsr && !settings.video_format &&
         Number(settings.frame_generation_fps) === 30 && Number(settings.metal_factor) === 2 &&
         "createEncodedStreams" in RTCRtpReceiver.prototype && "createEncodedStreams" in RTCRtpSender.prototype;
       if (direct) xPlayer._webrtcConfiguration.encodedInsertableStreams = true;
@@ -721,19 +721,24 @@ function Stream() {
       if (direct) {
         window.videoEffects.prepareVideo();
         const pc = xPlayer._webrtcClient;
-        let nativeOwnsVideo = false, lastRequest = -Infinity;
+        let nativeOwnsVideo = false, bypass = false, lastRequest = -Infinity;
         for (const endpoint of [...pc.getReceivers(), ...pc.getSenders()]) {
           const {readable, writable} = (endpoint as any).createEncodedStreams();
           const stream = endpoint instanceof RTCRtpReceiver && endpoint.track.kind === 'video'
             ? readable.pipeThrough(new TransformStream({
                 transform(frame, controller) {
                   const key = frame.type === "key";
-                  try {
-                    if (tap(new Uint8Array(frame.data), frame.timestamp, key)) {
-                      nativeOwnsVideo = true;
-                      return;
-                    }
-                  } catch { /* Restore browser decoding below. */ }
+                  if (!bypass) {
+                    try {
+                      const taken = tap(new Uint8Array(frame.data), frame.timestamp, key);
+                      if (taken) {
+                        nativeOwnsVideo = true;
+                        return;
+                      }
+                      // Stop copying compressed data into the preload after fallback.
+                      bypass = taken === null;
+                    } catch { bypass = true; }
+                  }
                   // After a handoff Chromium has no valid reference frames.
                   // Request an IDR immediately, without touching audio or ICE.
                   if (nativeOwnsVideo && !key) {

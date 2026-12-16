@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process'
+import { accessSync, constants, readdirSync } from 'node:fs'
 import { createInterface } from 'node:readline'
 
 type AccessUnit = { data: Uint8Array, timestamp: number, key: boolean }
@@ -10,6 +11,29 @@ let prepared = false
 
 export function hasVideoTap() { return prepared }
 
+// Do not enable WebRTC insertable streams on machines without a usable
+// render node. The helper verifies the actual codec, GPU and window later.
+export function canTryDirectVideo(binary: string) {
+    if (!process.env.DISPLAY || /^(0|off)$/i.test(process.env.XS_DMABUF || '')) return false
+    try {
+        accessSync(binary, constants.X_OK)
+        return readdirSync('/dev/dri').some(name => {
+            if (!/^renderD\d+$/.test(name)) return false
+            try {
+                accessSync('/dev/dri/' + name, constants.R_OK | constants.W_OK)
+                return true
+            } catch { return false }
+        })
+    } catch { return false }
+}
+
+export function releaseVideo() {
+    prepared = collecting = false
+    pending = []
+    size = 0
+    send = undefined
+}
+
 export function prepareVideo() {
     prepared = true
     pending = []
@@ -18,6 +42,7 @@ export function prepareVideo() {
 }
 
 export function compressedVideo(data: Uint8Array, timestamp: number, key: boolean) {
+    if (!prepared) return null
     if (!(data instanceof Uint8Array) || !data.byteLength || data.byteLength > 4194304) return false
     const unit = { data, timestamp, key }
     if (send) return send(unit)
@@ -49,7 +74,7 @@ export function directVideo(path: string, dll: string, xid: number, active: () =
         window.removeEventListener('pagehide', stop)
         clearInterval(watchdog)
         marker.remove()
-        send = undefined
+        releaseVideo()
         worker.kill('SIGKILL')
     }
     function fail() {
@@ -71,17 +96,19 @@ export function directVideo(path: string, dll: string, xid: number, active: () =
         if (stopped) return
         try {
             const s = JSON.parse(line)
-            if (![s.input, s.output, s.display].every(Number.isFinite)) return
+            if (!ready && s.presented === true) {
+                last = performance.now()
+                ready = true
+                active()
+                return
+            }
+            if (!ready || ![s.input, s.output, s.display].every(Number.isFinite)) return
             last = performance.now()
             marker.dataset.rates = JSON.stringify({
                 engine: 'VA-API · Vulkan 2×', input: Math.round(s.input), output: Math.round(s.output),
                 display: Math.round(s.display), direct: { ...s, arrivalMax: Math.round(arrivalMax * 100) / 100 },
             })
             arrivalMax = 0
-            if (!ready) {
-                ready = true
-                active()
-            }
         } catch { /* Ignore non-metric output. */ }
     })
     send = ({ data, timestamp, key }) => {
@@ -117,7 +144,9 @@ export function directVideo(path: string, dll: string, xid: number, active: () =
         } finally {
             worker.stdin.uncork()
         }
-        return true
+        // Keep feeding Chromium throughout the probe, including the first
+        // IDR. Missing VA plugins or an incompatible modifier cost no IDR.
+        return ready
     }
     collecting = false
     for (const unit of pending) send?.(unit)

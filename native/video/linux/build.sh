@@ -14,13 +14,27 @@ src=../build/lsfg-vk-mit
 mkdir -p "$src"
 tar -xzf "$archive" --strip-components=1 -C "$src"
 patch -s -d "$src" -p1 < stream.patch
-if [[ "${XS_DMABUF:-OFF}" = ON ]]; then
+dma=${XS_DMABUF:-AUTO}
+if [[ "$dma" = AUTO ]]; then
+    dma=OFF
+    if command -v glslangValidator >/dev/null && command -v pkg-config >/dev/null &&
+        pkg-config --exists 'gstreamer-va-1.0 >= 1.24' gstreamer-app-1.0 gstreamer-video-1.0 libva libdrm xcb xcb-shape; then
+        dma=ON
+    fi
+fi
+case "$dma" in
+    1|ON) dma=ON ;;
+    0|OFF) dma=OFF ;;
+    *) echo "Expected XS_DMABUF=AUTO, ON or OFF" >&2; exit 1 ;;
+esac
+echo "Linux VA-API / DMA-BUF presenter: $dma"
+if [[ "$dma" = ON ]]; then
     patch -s -d "$src" -p1 < dmabuf.patch
 fi
-cmake -S . -B ../build/vk-objects -DCMAKE_BUILD_TYPE=Release -DXS_DMABUF="${XS_DMABUF:-OFF}"
+cmake -S . -B ../build/vk-objects -DCMAKE_BUILD_TYPE=Release -DXS_DMABUF="$dma"
 cmake --build ../build/vk-objects --parallel "${CMAKE_BUILD_PARALLEL_LEVEL:-4}"
 cp ../build/vk-objects/lsfg-worker ../build/linux/
-if [[ "${XS_DMABUF:-OFF}" = ON ]]; then
+if [[ "$dma" = ON ]]; then
     cp ../build/vk-objects/lsfg-dmabuf ../build/linux/
 else
     rm -f ../build/linux/lsfg-dmabuf

@@ -4,7 +4,7 @@ import type {} from 'electron'
 import { ipcRenderer } from 'electron'
 
 import { vulkanWorker } from './vulkanWorker'
-import { directVideo, hasVideoTap } from './dma'
+import { canTryDirectVideo, directVideo, hasVideoTap, releaseVideo } from './dma'
 import { lsfgMultiplier, lsfgPhases } from './lsfgFrames'
 import { createFsr } from './fsr'
 import { createCadenceProbe } from './cadenceProbe'
@@ -51,8 +51,7 @@ export function setSharpness(value: number) {
 
 // Only the optional H.264 tap crosses contextBridge. The native child
 // receives its parent window ID and DLL path from the main process.
-export const directPath = process.platform === 'linux' && process.env.XS_DMABUF === '1' &&
-    existsSync(binaryPath('build/linux/lsfg-dmabuf'))
+export const directPath = process.platform === 'linux' && canTryDirectVideo(binaryPath('build/linux/lsfg-dmabuf'))
 
 export async function startFrameGeneration(options: Options, report: (status: Status) => void, retry = false) {
     stopSession?.()
@@ -76,20 +75,24 @@ export async function startFrameGeneration(options: Options, report: (status: St
     const info = await videoRuntime('check', generator.engine).catch(() => undefined)
     if (session !== generation) return
     if (info?.status !== 'ready') {
+        if (linux) releaseVideo()
         state.frameGeneration = 'fallback'
         report(info?.status === 'missing' ? 'missing' : 'failed')
         return
     }
     const runtime = info.path
     if (!retry && directPath && info.xid && hasVideoTap() && options.fps === 30 && options.lsfgFactor === 2 && !fsr) {
-        stopSession = directVideo(binaryPath('build/linux/lsfg-dmabuf'), runtime, info.xid, () => {
-            state.frameGeneration = 'active'
-            report('active')
-        }, () => {
-            if (session === generation) void startFrameGeneration(options, report, true)
-        })
-        return
+        try {
+            stopSession = directVideo(binaryPath('build/linux/lsfg-dmabuf'), runtime, info.xid, () => {
+                state.frameGeneration = 'active'
+                report('active')
+            }, () => {
+                if (session === generation) void startFrameGeneration(options, report, true)
+            })
+            return
+        } catch { /* Spawn can also fail synchronously. Keep the ordinary worker. */ }
     }
+    if (linux) releaseVideo()
     canvas.id = 'video-effects'
     const context = fsr ? null : canvas.getContext('2d', { alpha: false })
     let probe: ReturnType<typeof createCadenceProbe>
