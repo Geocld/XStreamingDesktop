@@ -85,6 +85,7 @@ export async function startFrameGeneration(options: Options, report: (status: St
     let reader: ReadableStreamDefaultReader<VideoFrame> | undefined
     let epoch = 0, lastInput = 0, lastRestart = -Infinity
     let retryAt = 0, useVideoCallback = false
+    let vulkanConfig = ''
     let animation = 0, callback = 0
     let lastSource = -Infinity, lastDisplay = -Infinity
     let lastResult = performance.now(), since = lastResult
@@ -112,6 +113,7 @@ export async function startFrameGeneration(options: Options, report: (status: St
         pool.length = 0
         lastSource = lastDisplay = -Infinity
         probe?.reset()
+        vulkanConfig = ''
         generate?.()
     }
 
@@ -224,6 +226,20 @@ export async function startFrameGeneration(options: Options, report: (status: St
                 frame.close()
             }
             if (id !== epoch) return
+            if (vulkan) {
+                // A factor or resolution change spawns a fresh worker. Let the
+                // video play underneath while pipelines compile, using the
+                // existing startup timeout instead of the active 1.5 s limit.
+                const config = [width, height, factor].join('/')
+                if (vulkanConfig && config !== vulkanConfig) {
+                    canvas.remove()
+                    delete canvas.dataset.rates
+                    state.frameGeneration = 'waiting'
+                    pending.length = 0
+                    lastResult = performance.now()
+                }
+                vulkanConfig = config
+            }
             const outputs = xe ? [] : Array.from({ length: factor - 1 }, () => buffer(bytes))
             const target = xe ? source : factor === 2 ? outputs[0] : outputs
             const valid = await generate(runtime, width, height, source, target, gap > 80 || gap < 0, xe, fps, intel)
