@@ -1150,7 +1150,7 @@ function Stream() {
     const generator = frameGenerator(mode);
     if (connectState !== "connected" || !generator || !window.videoEffects) return;
     window.videoEffects.start({
-      mode, fps: Number(settings.frame_generation_fps), metalFactor: Number(settings.metal_factor),
+      mode, fps: Number(settings.frame_generation_fps), lsfgFactor: Number(settings.metal_factor),
       fsr: settings.fsr, sharpness: getSharpness(),
     }, (status) => {
       const engine = generator.label;

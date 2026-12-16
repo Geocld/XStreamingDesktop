@@ -6,7 +6,7 @@ import { frameGenerators } from "../../shared/frameGeneration";
 import { defaultSharpness, getSharpness, saveSharpness } from "../common/fsrSettings";
 import VideoRuntimes from "./VideoRuntimes";
 
-function MetalControl() {
+function LsfgControl() {
   const { t } = useTranslation("settings");
   const { settings, setSettings } = useSettings();
   const [ready, setReady] = useState(false);
@@ -59,7 +59,9 @@ export default function VideoEnhancements() {
   const [sharpness, setSharpness] = useState(defaultSharpness);
   const [hasGenerators, setHasGenerators] = useState(false);
   const metal = hasGenerators && window.videoEffects.metal;
-  const generator = frameGenerators.find(g => g.id === settings.frame_generation && (!metal || g.id === "lsfg"));
+  const vulkan = hasGenerators && window.videoEffects.vulkan;
+  const lsfgOnly = metal || vulkan;
+  const generator = frameGenerators.find(g => g.id === settings.frame_generation && (!lsfgOnly || g.id === "lsfg"));
 
   useEffect(() => {
     setHasGenerators(!!window.videoEffects);
@@ -73,10 +75,10 @@ export default function VideoEnhancements() {
           <CardBody className="gap-4 p-5">
             <div className="flex flex-wrap items-center gap-4">
               <div className="flex-1 basis-64">
-                <h2 className="font-semibold">{metal ? "LSFG 3.1 · Metal" : t("fg_title")}</h2>
-                <p className="mt-1 text-sm text-default-500">{t(metal ? "fg_metal_desc" : "fg_desc")}</p>
+                <h2 className="font-semibold">{vulkan ? "LSFG 3.1 · Vulkan" : metal ? "LSFG 3.1 · Metal" : t("fg_title")}</h2>
+                <p className="mt-1 text-sm text-default-500">{t(vulkan ? "fg_vulkan_desc" : metal ? "fg_metal_desc" : "fg_desc")}</p>
               </div>
-              {metal ? <MetalControl /> : <Select
+              {lsfgOnly ? <LsfgControl /> : <Select
                 aria-label={t("fg_title")}
                 className="w-full sm:max-w-xs"
                 variant="bordered"
@@ -91,7 +93,7 @@ export default function VideoEnhancements() {
                 {item => <SelectItem key={item.id}>{item.label}</SelectItem>}
               </Select>}
             </div>
-            {metal && generator && (
+            {lsfgOnly && generator && (
               <div className="flex flex-wrap items-center gap-4 border-t border-divider pt-4">
                 <div className="flex-1 basis-64">
                   <h3 className="text-sm font-medium">{t("fg_multiplier")}</h3>
@@ -151,7 +153,7 @@ export default function VideoEnhancements() {
           )}
         </CardBody>
       </Card>
-      {hasGenerators && !metal && <VideoRuntimes />}
+      {hasGenerators && !lsfgOnly && <VideoRuntimes />}
     </div>
   );
 }

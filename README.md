@@ -44,7 +44,11 @@ Auto uses the display refresh rate at stream startup and the current game FPS. F
 
 The app includes [lsfg-metal](https://github.com/MaximKotliar/lsfg-metal) and [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross). The DLL and its shaders stay on your Mac.
 
-See [build and test instructions](native/video/README.md). Intel Macs and Linux keep the original playback and FSR options.
+See [build and test instructions](native/video/README.md). Intel Macs keep the original playback and FSR options.
+
+## Linux (experimental)
+
+The Linux AppImage and deb builds include a standalone Vulkan worker based on the [MIT version of lsfg-vk](https://github.com/PancakeTAS/lsfg-vk/tree/ff1a0f72a7d6d08b84d58b7b4dc5f05c9f904f98/framegen). Select **Video enhancements → Import and enable** and choose your own Steam copy of `Lossless.dll`. A private copy stays on your machine. No system Vulkan layer or Electron Vulkan switch is needed. Requires a Vulkan 1.3 GPU with robustness2 null descriptors and a working driver. Auto, 2×, 3× and 4× are available. Frame transfers can limit performance at high resolutions. Flatpak keeps the original playback and FSR options.
 
 ## Windows video effects
 

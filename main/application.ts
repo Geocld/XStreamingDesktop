@@ -1,5 +1,5 @@
 import { app as ElectronApp, BrowserWindow, dialog, screen, powerSaveBlocker, ipcMain } from "electron";
-import { importMetal, metalRuntime } from './metalRuntime'
+import { importLsfg, lsfgRuntime } from './lsfgRuntime'
 import { appendFile } from 'node:fs'
 import { join } from 'node:path'
 import { defaultRuntime, inspectRuntime, type Engine, type RuntimeInfo } from './videoRuntimes'
@@ -97,11 +97,13 @@ export default class Application {
 
     this._ipc = new Ipc(this);
     const metal = this._isMac && process.arch === 'arm64' && parseInt(process.getSystemVersion()) >= 15
-    const metalDir = join(ElectronApp.isPackaged ? process.resourcesPath : join(__dirname, '../native'), 'video', 'build', 'metal')
-    if (this._isWindows || metal) ipcMain.handle('video-runtime', async (event, action, key: Engine): Promise<RuntimeInfo> => {
+    const vulkan = process.platform === 'linux'
+    const lsfgOnly = metal || vulkan
+    const lsfgDir = join(ElectronApp.isPackaged ? process.resourcesPath : join(__dirname, '../native'), 'video', 'build', vulkan ? 'linux' : 'metal')
+    if (this._isWindows || lsfgOnly) ipcMain.handle('video-runtime', async (event, action, key: Engine): Promise<RuntimeInfo> => {
       const win: BrowserWindow = this._mainWindow
       if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame ||
-          (metal && key !== 'lsfg') || !['lsfg', 'intel', 'cuda'].includes(key) || !['check', 'choose', 'reset'].includes(action))
+          (lsfgOnly && key !== 'lsfg') || !['lsfg', 'intel', 'cuda'].includes(key) || !['check', 'choose', 'reset'].includes(action))
         throw new Error('Invalid video runtime request')
       const url = new URL(event.senderFrame.url)
       if (url.protocol !== 'app:' && !((!this._isProduction || this._isCi) && url.hostname === 'localhost'))
@@ -115,8 +117,8 @@ export default class Application {
           : { properties: ['openDirectory'] })
         if (!result.canceled && result.filePaths.length) {
           const path = result.filePaths[0]
-          if (metal) {
-            const imported = await importMetal(metalDir, ElectronApp.getPath('userData'), path)
+          if (lsfgOnly) {
+            const imported = await importLsfg(lsfgDir, ElectronApp.getPath('userData'), path, vulkan)
             if (imported) {
               this._store.set(entry, imported)
               return { path: imported, custom: true, status: 'ready' }
@@ -127,10 +129,10 @@ export default class Application {
         }
       }
       const custom = this._store.get(entry) as string
-      if (metal) {
+      if (lsfgOnly) {
         const path = custom || process.env.XSTREAMING_LSFG_DLL || ''
         const refreshHz = screen.getDisplayMatching(win.getBounds()).displayFrequency
-        return { path, custom: !!custom, status: await metalRuntime(metalDir, path), rejected, refreshHz }
+        return { path, custom: !!custom, status: await lsfgRuntime(lsfgDir, path, vulkan), rejected, refreshHz }
       }
       const path = custom || defaultRuntime(key, process.resourcesPath)
       return { path, custom: !!custom, status: await inspectRuntime(key, path), rejected }

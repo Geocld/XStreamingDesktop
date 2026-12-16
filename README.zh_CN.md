@@ -40,7 +40,11 @@ XStreaming 是一款开源的 Xbox/云游戏串流移动端客户端，借鉴了
 
 自动模式根据串流开始时所在屏幕的刷新率和当前游戏帧率选择倍数。以 30 FPS 游戏为例，60 Hz 屏幕用 2×，90 Hz 用 3×，120 Hz 及以上用 4×。也可以手动选 2×、3× 或 4×。倍数越高，GPU 负载越大，实际绘制帧数可能低于生成帧数。
 
-应用内置 [lsfg-metal](https://github.com/MaximKotliar/lsfg-metal) 和 [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross)。DLL 和转换后的着色器只保存在本机。Intel Mac 和 Linux 保留原有播放与 FSR 功能。详见[构建和测试说明](native/video/README.md)。
+Mac 版内置 [lsfg-metal](https://github.com/MaximKotliar/lsfg-metal) 和 [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross)。DLL 和转换后的着色器只保存在本机。Intel Mac 和 Flatpak 版 保留原有播放与 FSR 功能。详见[构建和测试说明](native/video/README.md)。
+
+## Linux（实验性）
+
+AppImage 和 deb 版使用 [lsfg-vk 的 MIT 版本](https://github.com/PancakeTAS/lsfg-vk/tree/ff1a0f72a7d6d08b84d58b7b4dc5f05c9f904f98/framegen) 在独立进程中插帧。打开「画质增强 → 导入并开启」，选择 Steam 正版 `Lossless.dll`，应用会在本机保存副本。支持自动、2×、3× 和 4×。需要支持 Vulkan 1.3 和 robustness2 空描述符的显卡与驱动，无需安装 Vulkan 层或开启 Electron 的 Vulkan 选项。高分辨率下，进程间传输画面可能影响性能。
 
 ## Windows 帧生成与超分辨率
 

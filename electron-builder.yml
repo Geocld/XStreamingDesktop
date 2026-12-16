@@ -72,6 +72,12 @@ nsis:
 
 # Linux configuration
 linux:
+  extraResources:
+    - from: native/video
+      to: video
+      filter:
+        - build/linux/lsfg-worker
+        - build/linux/LICENSE-*
   category: Game
   target:
     - "AppImage"

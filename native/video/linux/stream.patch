@@ -1,0 +1,167 @@
+--- a/src/extract/extract.cpp
++++ b/src/extract/extract.cpp
+@@ -1,4 +1,4 @@
+ #include "extract/extract.hpp"
+-#include "config/config.hpp"
++
+ #include "extract/dll.hpp"
+
+@@ -87,5 +87,5 @@
+     std::string getDllPath() {
+         // overriden path
+-        std::string dllPath = Config::globalConf.dll;
++        std::string dllPath = std::getenv("LSFG_DLL");
+         if (!dllPath.empty())
+             return dllPath;
+--- a/src/extract/dll.cpp
++++ b/src/extract/dll.cpp
+@@ -192,8 +192,8 @@
+
+         // extract resource
+-        std::vector<uint8_t> resource(entry->size);
+         fileOffset = (entry->offset - rsrc_rva) + rsrc_offset.value();
+         if (fileOffset + entry->size > data.size())
+             throw std::runtime_error("Resource data entry points outside file");
++        std::vector<uint8_t> resource(entry->size);
+         std::copy_n(&data.at(fileOffset), entry->size, resource.data());
+         resources.emplace(rsrcTblEntry.id, std::move(resource));
+--- a/framegen/src/common/exception.cpp
++++ b/framegen/src/common/exception.cpp
+@@ -6,5 +6,5 @@
+ #include <stdexcept>
+ #include <cstdint>
+-#include <format>
++
+ #include <string>
+
+@@ -12,5 +12,5 @@
+
+ vulkan_error::vulkan_error(VkResult result, const std::string& message)
+-    : std::runtime_error(std::format("{} (error {})", message, static_cast<int32_t>(result))),
++    : std::runtime_error(message + " (error " + std::to_string(result) + ")"),
+       result(result) {}
+
+@@ -19,5 +19,5 @@
+ rethrowable_error::rethrowable_error(const std::string& message, const std::exception& exe)
+         : std::runtime_error(message) {
+-    this->message = std::format("{}\n- {}", message, exe.what());
++    this->message = message + "\n- " + exe.what();
+ }
+
+--- a/framegen/src/core/instance.cpp
++++ b/framegen/src/core/instance.cpp
+@@ -16,5 +16,5 @@
+
+ Instance::Instance() {
+-    volkInitialize();
++    if (volkInitialize() != VK_SUCCESS) throw std::runtime_error("Vulkan loader unavailable");
+
+     // create Vulkan instance
+--- a/framegen/src/core/device.cpp
++++ b/framegen/src/core/device.cpp
+@@ -15,6 +15,4 @@
+
+ const std::vector<const char*> requiredExtensions = {
+-    "VK_KHR_external_memory_fd",
+-    "VK_KHR_external_semaphore_fd",
+     "VK_EXT_robustness2"
+ };
+@@ -38,4 +36,6 @@
+         vkGetPhysicalDeviceProperties(device, &properties);
+
++        if (properties.apiVersion < VK_API_VERSION_1_3) continue;
++        if (properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU && !std::getenv("XS_TEST_SOFTWARE_VK")) continue;
+         const uint64_t uuid =
+             static_cast<uint64_t>(properties.vendorID) << 32 | properties.deviceID;
+--- a/framegen/include/core/buffer.hpp
++++ b/framegen/include/core/buffer.hpp
+@@ -17,4 +17,5 @@
+     class Buffer {
+     public:
++        VkDeviceMemory allocation() const { return *memory; }
+         Buffer() noexcept = default;
+
+--- a/framegen/src/core/buffer.cpp
++++ b/framegen/src/core/buffer.cpp
+@@ -39,5 +39,6 @@
+         if ((memReqs.memoryTypeBits & (1 << i)) && // NOLINTBEGIN
+             (memProps.memoryTypes[i].propertyFlags &
+-                (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))) {
++                (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) ==
++                (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) {
+             memType.emplace(i);
+             break;
+--- a/framegen/src/core/commandbuffer.cpp
++++ b/framegen/src/core/commandbuffer.cpp
+@@ -36,4 +36,5 @@
+         [dev = device.handle(), pool = pool.handle()](VkCommandBuffer* cmdBuffer) {
+             vkFreeCommandBuffers(dev, pool, 1, cmdBuffer);
++            delete cmdBuffer;
+         }
+     );
+--- a/framegen/src/core/fence.cpp
++++ b/framegen/src/core/fence.cpp
+@@ -26,4 +26,5 @@
+         [dev = device.handle()](VkFence* fenceHandle) {
+             vkDestroyFence(dev, *fenceHandle, nullptr);
++            delete fenceHandle;
+         }
+     );
+--- a/framegen/src/core/semaphore.cpp
++++ b/framegen/src/core/semaphore.cpp
+@@ -35,4 +35,5 @@
+         [dev = device.handle()](VkSemaphore* semaphoreHandle) {
+             vkDestroySemaphore(dev, *semaphoreHandle, nullptr);
++            delete semaphoreHandle;
+         }
+     );
+@@ -74,4 +75,5 @@
+         [dev = device.handle()](VkSemaphore* semaphoreHandle) {
+             vkDestroySemaphore(dev, *semaphoreHandle, nullptr);
++            delete semaphoreHandle;
+         }
+     );
+--- a/framegen/v3.1_include/v3_1/context.hpp
++++ b/framegen/v3.1_include/v3_1/context.hpp
+@@ -58,4 +58,6 @@
+         Context& operator=(Context&&) = default;
+         ~Context() = default;
++        Core::Image& input() { return frameIdx % 2 ? inImg_1 : inImg_0; }
++        Core::Image& output(size_t i) { return generate.output(i); }
+     private:
+         Core::Image inImg_0, inImg_1; // inImg_0 is next when fc % 2 == 0
+--- a/framegen/v3.1_include/v3_1/shaders/generate.hpp
++++ b/framegen/v3.1_include/v3_1/shaders/generate.hpp
+@@ -55,4 +55,5 @@
+         Generate& operator=(Generate&&) noexcept = default;
+         ~Generate() = default;
++        Core::Image& output(size_t i) { return outImgs.at(i); }
+     private:
+         Core::ShaderModule shaderModule;
+--- a/framegen/v3.1_src/context.cpp
++++ b/framegen/v3.1_src/context.cpp
+@@ -19,9 +19,9 @@
+     // import input images
+     this->inImg_0 = Core::Image(vk.device, extent, format,
+-        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+-        VK_IMAGE_ASPECT_COLOR_BIT, in0);
++        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
++        VK_IMAGE_ASPECT_COLOR_BIT);
+     this->inImg_1 = Core::Image(vk.device, extent, format,
+-        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+-        VK_IMAGE_ASPECT_COLOR_BIT, in1);
++        VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT,
++        VK_IMAGE_ASPECT_COLOR_BIT);
+
+     // prepare render data
+--- a/framegen/v3.1_src/shaders/generate.cpp
++++ b/framegen/v3.1_src/shaders/generate.cpp
+@@ -36,6 +36,6 @@
+     for (size_t i = 0; i < vk.generationCount; i++)
+         this->outImgs.emplace_back(vk.device, extent, format,
+-            VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT,
+-            VK_IMAGE_ASPECT_COLOR_BIT, fds.empty() ? -1 : fds.at(i));
++            VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_TRANSFER_SRC_BIT,
++            VK_IMAGE_ASPECT_COLOR_BIT);
+
+     // hook up shaders

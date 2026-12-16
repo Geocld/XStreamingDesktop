@@ -45,3 +45,13 @@ XSTREAMING_LSFG_DLL="/path/to/Lossless.dll" HEIGHT=1440 LOOPBACK=1 AUTO=1 MOTION
 Use `FSR=0` to test without upscaling. Set `METAL_FACTOR=4 EXPECT_FACTOR=4` to check manual 4×, or `REFRESH_HZ=90 EXPECT_FACTOR=3` to simulate automatic selection on a 90 Hz screen with 30 FPS input. This changes the test input only. Physical refresh still limits presentation.
 
 The macOS adapter waits for Metal to finish each frame in the renderer. GPU readback and processing time can affect responsiveness. Test in-game on the target Mac.
+
+## Linux Vulkan worker (experimental)
+
+Install a C++20 compiler, CMake, Make, curl, patch and Vulkan development headers (Debian/Ubuntu: `build-essential cmake curl patch libvulkan-dev`). Run `npm run build:vulkan` before development. The Linux prebuild also runs it for AppImage and deb. The offline Flatpak build skips the worker. A build without the binary hides the new controls.
+
+The source archive is pinned by commit and SHA-256 to [ff1a0f7](https://github.com/PancakeTAS/lsfg-vk/tree/ff1a0f72a7d6d08b84d58b7b4dc5f05c9f904f98). Only the MIT framegen 3.1 core, DLL resource reader and volk are used. The patch replaces external swapchain images with local transfer images, exposes staging memory and fixes handle cleanup in per-frame allocations. The worker reads RGBA frames from stdin, performs Vulkan compute and returns the intermediate frames in order. The original frame stays in the preload. No system-wide layer is installed.
+
+- Run `node tests/vulkan.cjs` on Node 22.18+ to check worker failure handling. Set `XSTREAMING_LSFG_DLL` to your local Lossless.dll to also test import rollback, motion at 2×/3×/4× and reset. Never commit or upload the DLL or extracted shaders.
+- For headless correctness tests only, set `XS_TEST_SOFTWARE_VK=1` to allow Mesa lavapipe. Software rendering cannot verify real-time throughput. Normal builds reject CPU devices.
+- On a Vulkan 1.3 GPU, after building the preload, run `HEIGHT=720 LOOPBACK=1 AUTO=1 MOTION=1 LSFG_FACTOR=2 EXPECT_FACTOR=2 node node_modules/electron/cli.js native/video/smoke.cjs` with the same DLL environment variable. Repeat with 3 and 4 and check actual display rate separately from output rate.

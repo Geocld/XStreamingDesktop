@@ -3,7 +3,8 @@ import { join } from 'node:path'
 import type {} from 'electron'
 import { ipcRenderer } from 'electron'
 
-import { metalMultiplier, metalPhases } from './metalFrames'
+import { vulkanWorker } from './vulkanWorker'
+import { lsfgMultiplier, lsfgPhases } from './lsfgFrames'
 import { createFsr } from './fsr'
 import { createCadenceProbe } from './cadenceProbe'
 import { frameGenerator } from '../shared/frameGeneration'
@@ -12,6 +13,15 @@ import type { Engine, RuntimeInfo } from './videoRuntimes'
 declare const __non_webpack_require__: NodeRequire
 declare const MediaStreamTrackProcessor: new (options: { track: MediaStreamTrack, maxBufferSize: number }) => {
     readable: ReadableStream<VideoFrame>
+}
+
+function binaryPath(binary: string) {
+    const packaged = join(process.resourcesPath, 'video', binary)
+    return existsSync(packaged) ? packaged : join(__dirname, '../native/video', binary)
+}
+
+export function hasVulkanWorker() {
+    return existsSync(binaryPath('build/linux/lsfg-worker'))
 }
 
 interface Generator {
@@ -24,7 +34,7 @@ interface Generator {
 
 type Frame = { pixels: ArrayBuffer, width: number, height: number }
 type Status = 'active' | 'missing' | 'failed'
-type Options = { mode: string, fps: number, metalFactor?: number, fsr: boolean, sharpness: number }
+type Options = { mode: string, fps: number, lsfgFactor?: number, fsr: boolean, sharpness: number }
 let stopSession: (() => void) | undefined
 let sharpness = 2
 
@@ -46,7 +56,9 @@ export async function startFrameGeneration(options: Options, report: (status: St
     const { mode, fsr } = options
     const generator = frameGenerator(mode)
     const metal = process.platform === 'darwin'
-    if (!generator || (metal && mode !== 'lsfg')) return
+    const vulkan = process.platform === 'linux'
+    const lsfgOnly = metal || vulkan
+    if (!generator || (lsfgOnly && mode !== 'lsfg')) return
     const state = document.documentElement.dataset
     state.frameGeneration = 'waiting'
     const canvas = document.createElement('canvas')
@@ -78,8 +90,8 @@ export async function startFrameGeneration(options: Options, report: (status: St
     let lastResult = performance.now(), since = lastResult
     let displayed = 0, accepted = 0, baseline = 0
     const hz = info.refreshHz || 60
-    let factor = metal ? metalMultiplier(options.metalFactor, fps, hz) : 2
-    let phases = metal ? metalPhases(factor, fps, hz) : [1, 2]
+    let factor = lsfgOnly ? lsfgMultiplier(options.lsfgFactor, fps, hz) : 2
+    let phases = lsfgOnly ? lsfgPhases(factor, fps, hz) : [1, 2]
     let xeOutput: Frame
     let xeReady = false
     const pending: Frame[] = []
@@ -194,9 +206,9 @@ export async function startFrameGeneration(options: Options, report: (status: St
                     const detected = probe.detected
                     if (detected && detected !== fps) {
                         fps = detected
-                        if (metal) {
-                            factor = metalMultiplier(options.metalFactor, fps, hz)
-                            phases = metalPhases(factor, fps, hz)
+                        if (lsfgOnly) {
+                            factor = lsfgMultiplier(options.lsfgFactor, fps, hz)
+                            phases = lsfgPhases(factor, fps, hz)
                         }
                         gap = Infinity
                         xeReady = false
@@ -282,7 +294,7 @@ export async function startFrameGeneration(options: Options, report: (status: St
         if (total >= baseline) {
             const rate = (count: number) => Math.round(count * 1000 / elapsed)
             canvas.dataset.rates = JSON.stringify({
-                engine: metal ? `LSFG 3.1 · Metal ${factor}×` : generator.label,
+                engine: lsfgOnly ? `LSFG 3.1 · ${metal ? 'Metal' : 'Vulkan'} ${factor}×` : generator.label,
                 input: rate(accepted), output: rate(total - baseline), display: rate(displayed),
                 detected: auto ? probe.detected : undefined,
             })
@@ -355,9 +367,9 @@ export async function startFrameGeneration(options: Options, report: (status: St
             process.env.LSFG_DLL = runtime
             delete process.env.LSFG_CACHE
         }
-        const packaged = join(process.resourcesPath, 'video', binary)
-        generate = __non_webpack_require__(existsSync(packaged)
-            ? packaged : join(__dirname, '../native/video', binary))
+        generate = vulkan
+            ? vulkanWorker(binaryPath('build/linux/lsfg-worker'), runtime) as Generator
+            : __non_webpack_require__(binaryPath(binary))
         window.addEventListener('pagehide', stop)
         animation = requestAnimationFrame(present)
     } catch (error) {

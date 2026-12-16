@@ -149,6 +149,10 @@ jobs:
       - name: Install yarn dependencies
         run: yarn
 
+      - name: Install Vulkan development headers
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y libvulkan-dev
+
       - name: Build/release Electron app
         uses: samuelmeuli/action-electron-builder@v1.6.0
         with:
