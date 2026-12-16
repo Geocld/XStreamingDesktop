@@ -58,7 +58,7 @@ export default function VideoRuntimes() {
           <summary tabIndex={0} className="cursor-pointer font-semibold">{t("runtime_title")}</summary>
           <div className="mt-4">
             <RuntimeRow engine="intel" label="Intel XeFG 2×" />
-            <RuntimeRow engine="lsfg" label="Lossless Scaling · LSFG 2×" />
+            <RuntimeRow engine="lsfg" label="Lossless Scaling · LSFG 3.1" />
             <RuntimeRow engine="cuda" label="CUDA XeMFG 2× / 4× / 6×" />
           </div>
         </details>

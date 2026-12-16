@@ -135,7 +135,8 @@ export default class Application {
         return { path, custom: !!custom, status: await lsfgRuntime(lsfgDir, path, vulkan), rejected, refreshHz }
       }
       const path = custom || defaultRuntime(key, process.resourcesPath)
-      return { path, custom: !!custom, status: await inspectRuntime(key, path), rejected }
+      const refreshHz = screen.getDisplayMatching(win.getBounds()).displayFrequency
+      return { path, custom: !!custom, status: await inspectRuntime(key, path), rejected, refreshHz }
     })
     ipcMain.on('video-effects-error', (event, mode, error) => {
       if (event.sender === this._mainWindow?.webContents && typeof error === 'string') {

@@ -2,7 +2,8 @@
 
 Build on Windows x64 with Node 22.18, Python, Visual Studio C++ build tools and the Windows SDK. Run the commands from the repository root after installing dependencies. The native tests require a GPU and locally installed runtime files listed in the project README.
 
-- `npm run build:video` builds the N-API bridge and its separate worker. Use `npm run build -- --no-pack` to build the Electron preload and renderer as well.
+- `npm run build:video` builds the N-API bridge and both Windows workers. Install CMake and Git alongside the C++20 toolchain. The build uses Windows curl and tar to fetch SHA-256-pinned Vulkan-Headers and the same MIT lsfg-vk source as Linux. No Vulkan SDK is needed. Set `XSTREAMING_SKIP_VULKAN=1` for a Direct3D-only build. Use `npm run build -- --no-pack` to build the Electron preload and renderer as well.
+- `node native/video/test.cjs vulkan` compares D3D11 2× and Vulkan 2×/3×/4× at 720p, 1080p and 1440p. It checks resets, motion, phase order and output counts, then reports the Vulkan adapter and warm request timings including shared-memory copies.
 - `node tests/streamDimensions.cjs` runs the real player handshake against an in-memory channel. It checks that 1440p is requested once and that 1080p and HQ retain their existing requests.
 - `node native/video/test.cjs lsfg` verifies midpoint positions and resets at 720p and 1080p.
 - `node native/video/test.cjs xe` checks intermediate positions for the three CUDA multipliers. Use `node native/video/test.cjs intel` with `XSTREAMING_INTEL_XEFG_DIR` set to test Intel 2× separately.
@@ -19,13 +20,21 @@ $env:MOTION = '1'
 node node_modules/electron/cli.js native/video/smoke.cjs
 ```
 
-Set `MODES` to a comma-separated list from `lsfg,intel2,xe2,xe4,xe6`. Set `PAUSE=1` to simulate a loading screen. The loopback uses H.264 if available. Set `VULKAN=1` to test the Vulkan path.
+Set `MODES` to a comma-separated list from `lsfg,intel2,xe2,xe4,xe6`. Set `PAUSE=1` to simulate a loading screen. The loopback uses H.264 if available. `VULKAN=1` changes Chromium rendering only.
+
+For Windows LSFG, set `MODES=lsfg`, `LSFG_BACKEND=auto|vulkan|d3d11` and `LSFG_FACTOR=0|2|3|4`. Use `EXPECT_BACKEND=Vulkan` or `D3D11` together with `EXPECT_FACTOR` to assert the active backend. With 30 FPS input, `REFRESH_HZ=90` and automatic selection, expect Vulkan 3×. Auto retries an active worker once and switches to D3D11 2× if Vulkan initialization or repeated processing fails. Explicit Vulkan mode retains original playback on repeated failure.
+
+The Windows Vulkan worker shares the Linux compute code. It uses the Windows shared-memory channel and retains intermediate frames that would be skipped by the display on the GPU. For example, 30 FPS at 4× on a 60 Hz screen generates three intermediates but only reads back the midpoint. This is not a zero-copy path. The display counter measures canvas draws.
 
 ## Automatic cadence
 
 Run `node tests/cadence.cjs` for the detector tests. Set `AUTO=1` in the loopback to detect 30 or 60 FPS from asynchronous luma samples (20,736 bytes per decoded frame). Use `CHANGE=1` with automatic detection to check 30 → 60 → 30, or use `SOURCE=60` alone with automatic detection for a constant 60 FPS source. Static scenes hold the last estimate. Before the first estimate the sampler runs at 30 FPS.
 
 Set `FSR=1` to include FSR in all modes. To compare against a previous build, set `BASELINE` to the path of its extracted preload.js and select a mode supported by that build. The motion test estimates frame age from block position at canvas capture. The result includes local encoding, transport, decoding and capture time. It cannot measure controller latency or physical display refresh.
+
+Set `DURATION=15100` for a longer sample. The smoke test reports playback averages over roughly one-second intervals, the lowest interval draw rate, and WebRTC encoder/decoder statistics. It freezes these metrics before the optional two-second `MOTION=1` capture. Capture adds GPU work and reports its own `motionStats.captureRates`. The motion check reads the luma plane directly when available.
+
+For troubleshooting, set `XS_PROFILE=1` before launching Electron. The preload logs per-interval P50/P95 milliseconds for cadence/texture submission, RGBA readback, the worker round trip, canvas draw submission and the interval between draws. Submission timings measure renderer wall time and do not measure GPU execution. The last three values are accepted, produced and drawn frame counts for that interval.
 
 The XeFG integration uses video frames, flat depth and zero game motion vectors. Motion quality depends on the runtime and scene. A successful local loopback does not establish which codecs a remote Xbox will send.
 

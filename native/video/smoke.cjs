@@ -16,7 +16,7 @@ ipcMain.handle('video-runtime', (_, action, engine) => {
     intel: process.env.XSTREAMING_INTEL_XEFG_DIR || path.join(__dirname, 'build/intel'),
     cuda: process.env.XSTREAMING_XEFG_DIR || path.join(process.env.APPDATA, 'dev.openplayer.app/storage/video-runtimes/xefg')
   }
-  return { path: paths[engine], status: 'ready' }
+  return { path: paths[engine], status: 'ready', refreshHz: Number(process.env.REFRESH_HZ || 60) }
 })
 
 if (process.env.VULKAN) {
@@ -26,7 +26,7 @@ if (process.env.VULKAN) {
   app.commandLine.appendSwitch('ignore-gpu-blocklist')
 }
 
-async function stream(mode, fsr, loopback, height, duration, pause, motion, auto, sourceRate, change, lsfgFactor) {
+async function stream(mode, fsr, loopback, height, duration, pause, motion, auto, sourceRate, change, lsfgFactor, lsfgBackend) {
   const video = document.querySelector('video')
   video.style.width = '1920px'
   video.style.height = '1080px'
@@ -62,7 +62,7 @@ async function stream(mode, fsr, loopback, height, duration, pause, motion, auto
     receiver.onicecandidate = e => e.candidate && sender.addIceCandidate(e.candidate)
     receiver.ontrack = e => { video.srcObject = new MediaStream([e.track]) }
     const transceiver = sender.addTransceiver(track, { direction: 'sendonly' })
-    if (mode === 'lsfg' && (navigator.platform.startsWith('Mac') || navigator.platform.startsWith('Linux'))) {
+    if (mode === 'lsfg') {
       const params = transceiver.sender.getParameters()
       params.degradationPreference = 'maintain-resolution'
       params.encodings[0].maxBitrate = 60000000
@@ -79,7 +79,7 @@ async function stream(mode, fsr, loopback, height, duration, pause, motion, auto
   }
   await video.play()
   const statuses = []
-  window.videoEffects.start({ mode, lsfgFactor, fps: auto ? 0 : sourceRate, fsr, sharpness: 2 }, status => statuses.push(status))
+  window.videoEffects.start({ mode, lsfgFactor, lsfgBackend, fps: auto ? 0 : sourceRate, fsr, sharpness: 2 }, status => statuses.push(status))
   const start = performance.now()
   while (!statuses.length && performance.now() - start < 15000)
     await new Promise(resolve => setTimeout(resolve, 50))
@@ -103,8 +103,58 @@ async function stream(mode, fsr, loopback, height, duration, pause, motion, auto
     startTime = performance.now() - frame * 1000 / 60
     paused = false
   }
+  async function videoStats() {
+    const result = {}
+    for (const peer of [sender, receiver]) {
+      const stats = await peer.getStats()
+      stats.forEach(r => {
+        if (r.kind !== 'video') return
+        if (r.type === 'outbound-rtp') {
+          result.encoded = r.framesEncoded
+          result.encodeTime = r.totalEncodeTime
+        } else if (r.type === 'inbound-rtp') {
+          result.decoded = r.framesDecoded
+          result.decodeTime = r.totalDecodeTime
+          result.negotiated = stats.get(r.codecId)?.mimeType
+          result.dropped = r.framesDropped
+        }
+      })
+    }
+    return result
+  }
+  const initial = loopback && await videoStats()
+  const samples = []
+  const observer = new MutationObserver(records => {
+    for (const record of records) {
+      const raw = record.target.dataset.rates
+      if (record.target.id === 'video-effects' && raw) samples.push(JSON.parse(raw))
+    }
+  })
+  observer.observe(document.getElementById('videoHolder'), { subtree: true, attributes: true, attributeFilter: ['data-rates'] })
+  const started = performance.now()
+  const firstFrame = frame
   await sleep(duration)
+  observer.disconnect()
   const canvas = document.getElementById('video-effects')
+  // Freeze playback metrics before captureStream adds a second GPU readback.
+  const rates = JSON.parse(canvas?.dataset.rates || 'null')
+  let transport
+  if (samples.length) {
+    const mean = key => +(samples.reduce((sum, r) => sum + r[key], 0) / samples.length).toFixed(1)
+    console.log('Playback averages', JSON.stringify({ samples: samples.length, input: mean('input'),
+      output: mean('output'), display: mean('display'), minDisplay: Math.min(...samples.map(r => r.display)) }))
+  }
+  if (loopback) {
+    const elapsed = performance.now() - started
+    const end = await videoStats()
+    const rate = n => +(1000 * n / elapsed).toFixed(1)
+    const encoded = end.encoded - initial.encoded
+    const decoded = end.decoded - initial.decoded
+    transport = { negotiated: end.negotiated, sourceFps: rate(frame - firstFrame),
+      encodedFps: rate(encoded), decodedFps: rate(decoded), dropped: end.dropped - initial.dropped,
+      encodeMs: encoded ? +(1000 * (end.encodeTime - initial.encodeTime) / encoded).toFixed(2) : undefined,
+      decodeMs: decoded ? +(1000 * (end.decodeTime - initial.decodeTime) / decoded).toFixed(2) : undefined }
+  }
   // Measure movement in the rendered image. Counting draw calls alone
   // cannot tell whether the same original was shown twice.
   let motionStats
@@ -124,13 +174,15 @@ async function stream(mode, fsr, loopback, height, duration, pause, motion, auto
       while (performance.now() - start < 2000) {
         const { value, done } = await reader.read()
         if (done) break
+        // For a planar frame the first plane already contains luma.
+        const planar = value.format === 'I420' || value.format === 'NV12'
         try {
-          await value.copyTo(row, { rect, format: 'RGBA' })
+          await value.copyTo(row, planar ? { rect } : { rect, format: 'RGBA' })
         } finally {
           value.close()
         }
         let left = 0
-        while (left < width && row[left * 4] < 128) ++left
+        while (left < width && row[left * (planar ? 1 : 4)] < 128) ++left
         const delta = Math.round((left - previous) / scale)
         const index = (left / scale - 100) / 16
         if (index >= 0 && index < 59 && emitted[Math.floor(index)]) {
@@ -148,16 +200,9 @@ async function stream(mode, fsr, loopback, height, duration, pause, motion, auto
       outputTrack.stop()
     }
     delays.sort((a,b) => a-b)
-    motionStats = { count, changesPerSecond: Math.round(1000 * changed / (performance.now() - start)), steps,
+    motionStats = { captureRates: JSON.parse(canvas.dataset.rates || 'null'),
+      count, changesPerSecond: Math.round(1000 * changed / (performance.now() - start)), steps,
       medianMs: Math.round(delays[Math.floor(delays.length * .5)]), p95Ms: Math.round(delays[Math.floor(delays.length * .95)]) }
-  }
-  const rates = JSON.parse(canvas?.dataset.rates || 'null')
-  let negotiated
-  if (loopback) {
-    const stats = await receiver.getStats()
-    stats.forEach(r => {
-      if (r.type === 'inbound-rtp' && r.kind === 'video') negotiated = stats.get(r.codecId)?.mimeType
-    })
   }
   const outputHeight = canvas?.height
   const decodedHeight = video.videoHeight
@@ -173,7 +218,7 @@ async function stream(mode, fsr, loopback, height, duration, pause, motion, auto
   receiver.close()
   track.stop()
   if (auto) detected.push(rates?.detected)
-  return { statuses, rates, detected, negotiated, motionStats, waiting, decodedHeight, outputHeight, playing, stopped: !document.getElementById('video-effects') }
+  return { statuses, rates, detected, ...transport, motionStats, waiting, decodedHeight, outputHeight, playing, stopped: !document.getElementById('video-effects') }
 }
 
 app.whenReady().then(async () => {
@@ -217,10 +262,11 @@ app.whenReady().then(async () => {
     const fsr = process.env.FSR !== '0' && (!!process.env.FSR || ['xe4', 'lsfg', 'intel2'].includes(mode))
     const args = JSON.stringify([mode, fsr, !!process.env.LOOPBACK, Number(process.env.HEIGHT || 720),
       Number(process.env.DURATION || 3200), !!process.env.PAUSE, !!process.env.MOTION,
-      !!process.env.AUTO, Number(process.env.SOURCE || 30), !!process.env.CHANGE, Number(process.env.LSFG_FACTOR || process.env.METAL_FACTOR || 0)])
+      !!process.env.AUTO, Number(process.env.SOURCE || 30), !!process.env.CHANGE, Number(process.env.LSFG_FACTOR || process.env.METAL_FACTOR || 0),
+      process.env.LSFG_BACKEND || 'auto'])
     const result = await win.webContents.executeJavaScript('(' + stream.toString() + ')(...' + args + ')')
     console.log(mode, result)
-    if (lsfgOnly) assert.equal(result.decodedHeight, Number(process.env.HEIGHT || 720))
+    if (mode === 'lsfg') assert.equal(result.decodedHeight, Number(process.env.HEIGHT || 720))
     const [white, black] = await pixels
     console.log('Composited light/dark pixels', white, black)
     assert.ok(white > 160 && black < 80)
@@ -237,9 +283,10 @@ app.whenReady().then(async () => {
     if (process.env.PAUSE) assert.ok(result.waiting && result.playing)
     if (fsr) assert.ok(result.outputHeight >= 1080)
     const { input, output, display } = result.rates
-    if (lsfgOnly && process.env.EXPECT_FACTOR) {
+    if (mode === 'lsfg' && process.env.EXPECT_FACTOR) {
       const factor = Number(process.env.EXPECT_FACTOR)
-      assert.equal(result.rates.engine, `LSFG 3.1 · ${process.platform === 'linux' ? 'Vulkan' : 'Metal'} ${factor}×`)
+      const backend = process.env.EXPECT_BACKEND || (process.platform === 'darwin' ? 'Metal' : 'Vulkan')
+      assert.equal(result.rates.engine, `LSFG 3.1 · ${backend} ${factor}×`)
       assert.ok(Math.abs(output - input * factor) <= factor)
     }
     assert.ok(result.stopped && display > 30 && input > 15)

@@ -3,6 +3,8 @@
   "codec_hint": "選擇自動協商或偏好的 H.264 設定檔。實際編碼請查看效能面板。",
   "enhancements": "畫質增強",
   "fg_title": "幀生成",
+  "fg_backend": "LSFG 算圖後端",
+  "fg_backend_desc": "自動模式優先使用 Vulkan 1.3，失敗時切換到 Direct3D 11（僅支援 2×）。",
   "fg_multiplier": "補幀倍數",
   "fg_multiplier_desc": "自動依遊戲幀率和螢幕更新率選擇 2× 到 4×。倍數越高，GPU 負載越大。",
   "fg_vulkan_desc": "選擇正版 Lossless.dll，應用程式會在本機儲存副本。需要支援 Vulkan 1.3 的顯示卡和驅動程式，無需安裝額外的 Vulkan 層。",

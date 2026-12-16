@@ -21,7 +21,7 @@ function binaryPath(binary: string) {
 }
 
 export function hasVulkanWorker() {
-    return existsSync(binaryPath('build/linux/lsfg-worker'))
+    return existsSync(binaryPath(process.platform === 'win32' ? 'build/Release/lsfg-worker.exe' : 'build/linux/lsfg-worker'))
 }
 
 interface Generator {
@@ -34,7 +34,7 @@ interface Generator {
 
 type Frame = { pixels: ArrayBuffer, width: number, height: number }
 type Status = 'active' | 'missing' | 'failed'
-type Options = { mode: string, fps: number, lsfgFactor?: number, fsr: boolean, sharpness: number }
+type Options = { mode: string, fps: number, lsfgFactor?: number, lsfgBackend?: string, fsr: boolean, sharpness: number }
 let stopSession: (() => void) | undefined
 let sharpness = 2
 
@@ -56,9 +56,11 @@ export async function startFrameGeneration(options: Options, report: (status: St
     const { mode, fsr } = options
     const generator = frameGenerator(mode)
     const metal = process.platform === 'darwin'
-    const vulkan = process.platform === 'linux'
-    const lsfgOnly = metal || vulkan
+    const linux = process.platform === 'linux'
+    const lsfgOnly = metal || linux
     if (!generator || (lsfgOnly && mode !== 'lsfg')) return
+    const windowsLsfg = process.platform === 'win32' && mode === 'lsfg'
+    let vulkan = linux || (windowsLsfg && options.lsfgBackend !== 'd3d11' && hasVulkanWorker())
     const state = document.documentElement.dataset
     state.frameGeneration = 'waiting'
     const canvas = document.createElement('canvas')
@@ -91,12 +93,13 @@ export async function startFrameGeneration(options: Options, report: (status: St
     let lastResult = performance.now(), since = lastResult
     let displayed = 0, accepted = 0, baseline = 0
     const hz = info.refreshHz || 60
-    let factor = lsfgOnly ? lsfgMultiplier(options.lsfgFactor, fps, hz) : 2
-    let phases = lsfgOnly ? lsfgPhases(factor, fps, hz) : [1, 2]
+    let factor = metal || vulkan ? lsfgMultiplier(options.lsfgFactor, fps, hz) : 2
+    let phases = metal || vulkan ? lsfgPhases(factor, fps, hz) : [1, 2]
     let xeOutput: Frame
     let xeReady = false
     const pending: Frame[] = []
     const pool: ArrayBuffer[] = []
+    const timing = process.env.XS_PROFILE === '1' ? { probe: [], copy: [], worker: [], draw: [], interval: [] } : undefined
 
     function detachVideo() {
         ++epoch
@@ -140,6 +143,20 @@ export async function startFrameGeneration(options: Options, report: (status: St
 
     function recover(reason: string, inputPaused: boolean) {
         const now = performance.now()
+        if (windowsLsfg && vulkan && !inputPaused && options.lsfgBackend !== 'vulkan' &&
+            (!announced || now - lastRestart < 15000)) {
+            // Stay on D3D11 for the rest of this stream. Avoid repeatedly
+            // spawning a Vulkan worker on an unsupported driver.
+            vulkan = false
+            if (!auto) {
+                probe?.dispose()
+                probe = undefined
+            }
+            factor = 2
+            phases = [1, 2]
+            lastRestart = -Infinity
+            reason += ' switching to D3D11'
+        }
         // Loading screens can stop delivering decoded frames indefinitely.
         // Only repeated engine failures should disable generation for the session.
         if (!inputPaused && now - lastRestart < 15000) return fail(reason)
@@ -203,12 +220,20 @@ export async function startFrameGeneration(options: Options, report: (status: St
             const bytes = width * height * 4
             let source: ArrayBuffer
             try {
-                probe?.observe(frame, time)
+                const before = timing && performance.now()
+                try {
+                    probe?.observe(frame, auto ? time : undefined)
+                } catch (error) {
+                    if (auto) throw error
+                    probe?.dispose()
+                    probe = undefined
+                }
+                timing?.probe.push(performance.now() - before)
                 if (auto) {
                     const detected = probe.detected
                     if (detected && detected !== fps) {
                         fps = detected
-                        if (lsfgOnly) {
+                        if (metal || vulkan) {
                             factor = lsfgMultiplier(options.lsfgFactor, fps, hz)
                             phases = lsfgPhases(factor, fps, hz)
                         }
@@ -221,7 +246,10 @@ export async function startFrameGeneration(options: Options, report: (status: St
                 }
                 lastSource = time
                 source = buffer(bytes)
-                await frame.copyTo(source, { format: 'RGBA' })
+                const copying = timing && performance.now()
+                if (!windowsLsfg || !vulkan || !probe?.read(source))
+                    await frame.copyTo(source, { format: 'RGBA' })
+                timing?.copy.push(performance.now() - copying)
             } finally {
                 frame.close()
             }
@@ -230,7 +258,7 @@ export async function startFrameGeneration(options: Options, report: (status: St
                 // A factor or resolution change spawns a fresh worker. Let the
                 // video play underneath while pipelines compile, using the
                 // existing startup timeout instead of the active 1.5 s limit.
-                const config = [width, height, factor].join('/')
+                const config = [width, height, factor, windowsLsfg ? phases.length : 0].join('/')
                 if (vulkanConfig && config !== vulkanConfig) {
                     canvas.remove()
                     delete canvas.dataset.rates
@@ -240,9 +268,21 @@ export async function startFrameGeneration(options: Options, report: (status: St
                 }
                 vulkanConfig = config
             }
-            const outputs = xe ? [] : Array.from({ length: factor - 1 }, () => buffer(bytes))
-            const target = xe ? source : factor === 2 ? outputs[0] : outputs
-            const valid = await generate(runtime, width, height, source, target, gap > 80 || gap < 0, xe, fps, intel)
+            // The Windows bridge can leave unpresentable phases on the GPU.
+            // The Vulkan dispatch still generates the full requested sequence.
+            const outputs = xe ? [] : Array.from({ length: factor - 1 }, (_, i) =>
+                windowsLsfg && vulkan && !phases.includes(i + 1) ? null : buffer(bytes))
+            const target = xe ? source : factor > 2 || (windowsLsfg && vulkan) ? outputs : outputs[0]
+            let valid: boolean
+            try {
+                const generating = timing && performance.now()
+                valid = await generate(runtime, width, height, source, target, gap > 80 || gap < 0, xe, fps, intel)
+                timing?.worker.push(performance.now() - generating)
+            } catch (error) {
+                if (id !== epoch) return
+                if (windowsLsfg && vulkan) return recover(String(error), false)
+                throw error
+            }
             if (id !== epoch) return
             accepted++
             if (xe) {
@@ -260,6 +300,7 @@ export async function startFrameGeneration(options: Options, report: (status: St
                     pending.length = 0
                 }
                 outputs.forEach((pixels, index) => {
+                    if (!pixels) return
                     if (valid && phases.includes(index + 1)) pending.push({ pixels, width, height })
                     else pool.push(pixels)
                 })
@@ -307,10 +348,20 @@ export async function startFrameGeneration(options: Options, report: (status: St
         const elapsed = now - since
         if (elapsed < 1000) return
         const total = generate.produced()
+        if (timing) {
+            const summary = Object.entries(timing).map(([key, times]) => {
+                times.sort((a, b) => a - b)
+                const at = p => times[Math.floor(times.length * p)]?.toFixed(1)
+                const result = key + '=' + at(.5) + '/' + at(.95)
+                times.length = 0
+                return result
+            })
+            console.log('Video timing ms p50/p95', ...summary, accepted, total - baseline, displayed)
+        }
         if (total >= baseline) {
             const rate = (count: number) => Math.round(count * 1000 / elapsed)
             canvas.dataset.rates = JSON.stringify({
-                engine: lsfgOnly ? `LSFG 3.1 · ${metal ? 'Metal' : 'Vulkan'} ${factor}×` : generator.label,
+                engine: xe ? generator.label : `LSFG 3.1 · ${metal ? 'Metal' : vulkan ? 'Vulkan' : 'D3D11'} ${factor}×`,
                 input: rate(accepted), output: rate(total - baseline), display: rate(displayed),
                 detected: auto ? probe.detected : undefined,
             })
@@ -354,7 +405,10 @@ export async function startFrameGeneration(options: Options, report: (status: St
             const frame = xe ? xeOutput : pending.shift()
             if (!frame || (xe && (!xeReady || !generate(frame.pixels)))) return
             syncStyle()
+            const submitting = timing && performance.now()
             draw(frame)
+            timing?.draw.push(performance.now() - submitting)
+            timing?.interval.push(now - lastResult)
             if (!xe) pool.push(frame.pixels)
             if (!canvas.isConnected && (xe || pending.length || phases.length === 1)) {
                 video.after(canvas)
@@ -377,13 +431,17 @@ export async function startFrameGeneration(options: Options, report: (status: St
         canvas.addEventListener('webglcontextlost', () => fail('WebGL context lost'), { once: true })
         if (fsr) upscaler = createFsr(canvas)
         else if (!context) throw new Error('Canvas unavailable')
-        if (auto) probe = createCadenceProbe()
+        if (auto) probe = createCadenceProbe(windowsLsfg && vulkan)
+        else if (windowsLsfg && vulkan) {
+            // Fixed-rate playback also works without a WebGL readback path.
+            try { probe = createCadenceProbe(true) } catch { /* use VideoFrame.copyTo */ }
+        }
         const binary = metal ? 'build/metal/effects.node' : 'build/Release/effects.node'
         if (metal) {
             process.env.LSFG_DLL = runtime
             delete process.env.LSFG_CACHE
         }
-        generate = vulkan
+        generate = linux
             ? vulkanWorker(binaryPath('build/linux/lsfg-worker'), runtime) as Generator
             : __non_webpack_require__(binaryPath(binary))
         window.addEventListener('pagehide', stop)

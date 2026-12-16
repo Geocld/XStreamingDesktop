@@ -81,6 +81,7 @@ const vulkan = process.platform === 'linux' && hasVulkanWorker()
 if (process.platform === 'win32' || metal || vulkan) {
     contextBridge.exposeInMainWorld('videoEffects', {
         metal, vulkan,
+        windowsVulkan: process.platform === 'win32' && hasVulkanWorker(),
         start: startFrameGeneration,
         stop: stopFrameGeneration,
         setSharpness,

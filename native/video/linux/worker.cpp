@@ -1,5 +1,5 @@
-// One process per stream configuration. stdin = RGBA frames, stdout = a
-// one-byte output count followed by that many RGBA frames, earliest first.
+// One process per stream configuration. Windows uses shared memory, Linux
+// uses a count byte followed by RGBA frames. Both return earliest phase first.
 #include <volk.h>
 #include "core/instance.hpp"
 #include "v3_1/context.hpp"
@@ -8,6 +8,9 @@
 #include <cstdlib>
 #include <filesystem>
 #include <stdexcept>
+#ifdef _WIN32
+#include "../effects.h"
+#endif
 
 using namespace LSFG;
 
@@ -17,7 +20,7 @@ static void sync(VkCommandBuffer cmd, VkPipelineStageFlags src, VkPipelineStageF
     vkCmdPipelineBarrier(cmd, src, dst, 0, 1, &barrier, 0, nullptr, 0, nullptr);
 }
 
-static void stream(Vulkan& vk, VkExtent2D size) {
+static void stream(Vulkan& vk, VkExtent2D size, auto readFrame, auto writeFrames, unsigned readbackMask) {
     const auto& device = vk.device;
     LSFG_3_1::Context ctx(vk, -1, -1, {}, size, VK_FORMAT_R8G8B8A8_UNORM);
     const size_t bytes = size.width * size.height * 4;
@@ -31,7 +34,7 @@ static void stream(Vulkan& vk, VkExtent2D size) {
     region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     region.imageExtent = {size.width, size.height, 1};
     bool warm = false;
-    while (std::fread(data, 1, bytes, stdin) == bytes) {
+    while (readFrame(data, bytes)) {
         Core::CommandBuffer upload(device, vk.commandPool);
         upload.begin();
         auto& input = ctx.input();
@@ -58,6 +61,7 @@ static void stream(Vulkan& vk, VkExtent2D size) {
         sync(download.handle(), VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
              VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT);
         for (size_t i = 0; i < count; ++i) {
+            if (!(readbackMask & (1u << i))) continue;
             region.bufferOffset = bytes * i;
             auto& image = ctx.output(i);
             vkCmdCopyImageToBuffer(download.handle(), image.handle(), image.getLayout(), staging.handle(), 1, &region);
@@ -68,21 +72,23 @@ static void stream(Vulkan& vk, VkExtent2D size) {
         Core::Fence done(device);
         download.submit(device.getComputeQueue(), done);
         if (!done.wait(device)) throw std::runtime_error("Vulkan timeout");
-        if (std::fputc(warm ? count : 0, stdout) == EOF ||
-            (warm && std::fwrite(data, bytes, count, stdout) != count) || std::fflush(stdout)) break;
+        if (!writeFrames(data, bytes, warm ? count : 0)) break;
         warm = true;
     }
     vkUnmapMemory(device.handle(), staging.allocation());
 }
 
-int main(int argc, char** argv) try {
-    if (argc != 2 && argc != 5) return 2;
-    const auto length = std::filesystem::file_size(argv[1]);
-    if (!length || length > 64 * 1024 * 1024 || setenv("LSFG_DLL", argv[1], 1)) return 2;
+static void run(unsigned width, unsigned height, unsigned count, auto readFrame, auto writeFrames,
+                char* adapter = nullptr, unsigned readbackMask = ~0u) {
     Extract::extractShaders();
     Core::Instance instance;
     // The pinned backend uses this sentinel to select the first device.
     Vulkan vk{.device{instance, 0x1463ABAC, false}};
+    if (adapter) {
+        VkPhysicalDeviceProperties props{};
+        vkGetPhysicalDeviceProperties(vk.device.getPhysicalDevice(), &props);
+        std::snprintf(adapter, VK_MAX_PHYSICAL_DEVICE_NAME_SIZE, "%s", props.deviceName);
+    }
     auto shader = [](const std::string& name, bool fp16) {
         auto code = Extract::getShader(name, fp16);
         if (code.size() < 20 || code.size() % 4 || code[0] != 3 || code[1] != 2 ||
@@ -90,17 +96,79 @@ int main(int argc, char** argv) try {
         return code;
     };
     shader("generate", vk.device.getFP16Support());
-    if (argc == 2) return 0; // import check
-    unsigned width = std::stoul(argv[2]), height = std::stoul(argv[3]), count = std::stoul(argv[4]);
-    if (width < 128 || height < 128 || width > 4096 || height > 4096 || !count || count > 3) return 2;
+    if (!count) return; // import check
     vk.generationCount = count;
     vk.flowScale = 1;
     vk.commandPool = Core::CommandPool(vk.device);
     vk.descriptorPool = Core::DescriptorPool(vk.device);
     vk.resources = Pool::ResourcePool(false, 1);
     vk.shaders = Pool::ShaderPool(shader, vk.device.getFP16Support());
-    stream(vk, {width, height});
+    stream(vk, {width, height}, readFrame, writeFrames, readbackMask);
+}
+
+#ifdef _WIN32
+int wmain(int argc, wchar_t** argv) {
+    SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX);
+    if (argc != 3) return 2;
+    Channel channel;
+    try {
+        channel.open(argv[1], false);
+        channel.process = OpenProcess(SYNCHRONIZE, FALSE, wcstoul(argv[2], nullptr, 10));
+        if (!channel.process) return 2;
+        auto& f = *channel.frames;
+        const auto size = f.size;
+        if (size.w < 128 || size.h < 128 || size.w > 2560 || size.h > 1440 ||
+            !f.vulkanOutputs || f.vulkanOutputs > 3 || f.factor) return 2;
+        const std::filesystem::path dll(f.path);
+        const auto length = std::filesystem::file_size(dll);
+        if (!length || length > 64 * 1024 * 1024 ||
+            _putenv_s("LSFG_DLL", reinterpret_cast<const char*>(dll.u8string().c_str())))
+            throw std::runtime_error("Invalid Lossless.dll");
+        HANDLE handles[] = {channel.process, channel.request};
+        run(size.w, size.h, f.vulkanOutputs, [&](void* data, size_t bytes) {
+            if (WaitForMultipleObjects(2, handles, FALSE, INFINITE) != WAIT_OBJECT_0 + 1 || f.stop)
+                return false;
+            memcpy(data, f.input, bytes);
+            return true;
+        }, [&](const void* data, size_t bytes, size_t count) {
+            if (f.reset) count = 0;
+            for (size_t i = 0; i < count; ++i) {
+                if (!(f.readbackMask & (1u << i))) continue;
+                memcpy(f.slots[i], static_cast<const BYTE*>(data) + i * bytes, bytes);
+            }
+            f.valid = count != 0;
+            InterlockedExchangeAdd(&f.produced, LONG(count + 1));
+            return SetEvent(channel.done) != FALSE;
+        }, f.adapter, f.readbackMask);
+        return 0;
+    } catch (const std::exception& e) {
+        if (channel.frames && channel.done) {
+            snprintf(channel.frames->error, sizeof(channel.frames->error), "%s", e.what());
+            SetEvent(channel.done);
+        }
+        return 1;
+    }
+}
+#else
+int main(int argc, char** argv) try {
+    if (argc != 2 && argc != 5) return 2;
+    const auto length = std::filesystem::file_size(argv[1]);
+    if (!length || length > 64 * 1024 * 1024 || setenv("LSFG_DLL", argv[1], 1)) return 2;
+    unsigned width = 0, height = 0, count = 0;
+    if (argc == 5) {
+        width = std::stoul(argv[2]);
+        height = std::stoul(argv[3]);
+        count = std::stoul(argv[4]);
+        if (width < 128 || height < 128 || width > 4096 || height > 4096 || !count || count > 3) return 2;
+    }
+    run(width, height, count, [](void* data, size_t bytes) {
+        return std::fread(data, 1, bytes, stdin) == bytes;
+    }, [](const void* data, size_t bytes, size_t n) {
+        return std::fputc(n, stdout) != EOF && (!n || std::fwrite(data, bytes, n, stdout) == n)
+            && !std::fflush(stdout);
+    });
 } catch (const std::exception& e) {
     std::fprintf(stderr, "LSFG Vulkan: %s\n", e.what());
     return 1;
 }
+#endif

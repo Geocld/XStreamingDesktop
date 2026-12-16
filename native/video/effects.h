@@ -17,14 +17,15 @@ struct Size {
 struct Frames {
     static constexpr UINT maxBytes = 2560 * 1440 * 4;
     Size size;
-    UINT factor, fps;
+    UINT factor, fps, vulkanOutputs, readbackMask;
     BOOL reset, valid, intel;
     volatile LONG stop, produced, written, read;
     LONG sequence[2];
     wchar_t path[1024];
     char error[256];
     char stage[80];
-    BYTE input[maxBytes], slots[2][maxBytes];
+    char adapter[256];
+    BYTE input[maxBytes], slots[3][maxBytes];
 };
 
 struct Channel {

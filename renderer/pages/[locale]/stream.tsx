@@ -1151,6 +1151,7 @@ function Stream() {
     if (connectState !== "connected" || !generator || !window.videoEffects) return;
     window.videoEffects.start({
       mode, fps: Number(settings.frame_generation_fps), lsfgFactor: Number(settings.metal_factor),
+      lsfgBackend: settings.lsfg_backend,
       fsr: settings.fsr, sharpness: getSharpness(),
     }, (status) => {
       const engine = generator.label;
@@ -1161,7 +1162,7 @@ function Stream() {
       });
     });
     return () => window.videoEffects.stop();
-  }, [connectState, settings.frame_generation, settings.frame_generation_fps, settings.metal_factor, settings.fsr, t]);
+  }, [connectState, settings.frame_generation, settings.frame_generation_fps, settings.metal_factor, settings.lsfg_backend, settings.fsr, t]);
 
   const resizePlayer = (prefRatio) => {
     let targetWidth = '';

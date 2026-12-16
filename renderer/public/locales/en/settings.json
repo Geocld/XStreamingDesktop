@@ -3,6 +3,8 @@
   "codec_hint": "Choose Auto or a preferred H.264 profile. The performance overlay shows the negotiated codec.",
   "enhancements": "Video enhancements",
   "fg_title": "Frame generation",
+  "fg_backend": "LSFG backend",
+  "fg_backend_desc": "Auto tries Vulkan 1.3 first and switches to Direct3D 11 (2×) if Vulkan fails.",
   "fg_multiplier": "Frame multiplier",
   "fg_multiplier_desc": "Auto selects 2× to 4× based on game FPS and display refresh rate. Higher multipliers use more GPU power.",
   "fg_vulkan_desc": "Choose your own Lossless.dll. A copy is saved locally. Requires a Vulkan 1.3 GPU and driver. No extra Vulkan layer needed.",

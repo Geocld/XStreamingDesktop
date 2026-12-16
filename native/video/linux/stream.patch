@@ -15,7 +15,16 @@
              return dllPath;
 --- a/src/extract/dll.cpp
 +++ b/src/extract/dll.cpp
-@@ -192,8 +192,8 @@
+@@ -1,2 +1,3 @@
+ #include "extract/dll.hpp"
++#include <filesystem>
+
+@@ -94,3 +95,3 @@
+ std::unordered_map<uint32_t, std::vector<uint8_t>> DLL::parse_dll(const std::string& filename) {
+-    std::ifstream file(filename, std::ios::binary | std::ios::ate);
++    std::ifstream file(std::filesystem::u8path(filename), std::ios::binary | std::ios::ate);
+     if (!file.is_open())
+@@ -192,8 +193,8 @@
 
          // extract resource
 -        std::vector<uint8_t> resource(entry->size);
@@ -66,13 +75,31 @@
 -    "VK_KHR_external_semaphore_fd",
      "VK_EXT_robustness2"
  };
-@@ -38,4 +36,6 @@
+@@ -38,9 +36,24 @@
          vkGetPhysicalDeviceProperties(device, &properties);
 
 +        if (properties.apiVersion < VK_API_VERSION_1_3) continue;
 +        if (properties.deviceType == VK_PHYSICAL_DEVICE_TYPE_CPU && !std::getenv("XS_TEST_SOFTWARE_VK")) continue;
++#ifdef _WIN32
++        VkPhysicalDeviceRobustness2FeaturesEXT robust{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ROBUSTNESS_2_FEATURES_EXT};
++        VkPhysicalDeviceVulkan13Features v13{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES, &robust};
++        VkPhysicalDeviceVulkan12Features v12{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, &v13};
++        VkPhysicalDeviceFeatures2 features{VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, &v12};
++        vkGetPhysicalDeviceFeatures2(device, &features);
++        if (!robust.nullDescriptor || !v13.synchronization2 || !v12.timelineSemaphore || !v12.vulkanMemoryModel)
++            continue;
++        if (physicalDevice && properties.deviceType != VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) continue;
++#endif
          const uint64_t uuid =
              static_cast<uint64_t>(properties.vendorID) << 32 | properties.deviceID;
+         if (deviceUUID == uuid || deviceUUID == 0x1463ABAC) {
+             physicalDevice = device;
++#ifdef _WIN32
++            if (properties.deviceType != VK_PHYSICAL_DEVICE_TYPE_DISCRETE_GPU) continue;
++#endif
+             break;
+         }
+     }
 --- a/framegen/include/core/buffer.hpp
 +++ b/framegen/include/core/buffer.hpp
 @@ -17,4 +17,5 @@

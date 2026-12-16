@@ -61,6 +61,7 @@ export default function VideoEnhancements() {
   const metal = hasGenerators && window.videoEffects.metal;
   const vulkan = hasGenerators && window.videoEffects.vulkan;
   const lsfgOnly = metal || vulkan;
+  const windowsVulkan = hasGenerators && window.videoEffects.windowsVulkan;
   const generator = frameGenerators.find(g => g.id === settings.frame_generation && (!lsfgOnly || g.id === "lsfg"));
 
   useEffect(() => {
@@ -93,7 +94,22 @@ export default function VideoEnhancements() {
                 {item => <SelectItem key={item.id}>{item.label}</SelectItem>}
               </Select>}
             </div>
-            {lsfgOnly && generator && (
+            {windowsVulkan && generator?.id === "lsfg" && (
+              <div className="flex flex-wrap items-center gap-4 border-t border-divider pt-4">
+                <div className="flex-1 basis-64">
+                  <h3 className="text-sm font-medium">{t("fg_backend")}</h3>
+                  <p className="mt-1 text-sm text-default-500">{t("fg_backend_desc")}</p>
+                </div>
+                <RadioGroup orientation="horizontal" size="sm" aria-label={t("fg_backend")}
+                  value={settings.lsfg_backend || "auto"}
+                  onValueChange={value => setSettings({ ...settings, lsfg_backend: value })}>
+                  <Radio value="auto">{t("Auto")}</Radio>
+                  <Radio value="vulkan">Vulkan</Radio>
+                  <Radio value="d3d11">Direct3D 11 · 2×</Radio>
+                </RadioGroup>
+              </div>
+            )}
+            {generator?.id === "lsfg" && (lsfgOnly || (windowsVulkan && settings.lsfg_backend !== "d3d11")) && (
               <div className="flex flex-wrap items-center gap-4 border-t border-divider pt-4">
                 <div className="flex-1 basis-64">
                   <h3 className="text-sm font-medium">{t("fg_multiplier")}</h3>

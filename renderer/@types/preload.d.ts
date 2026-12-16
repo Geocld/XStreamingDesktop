@@ -5,7 +5,7 @@ import type { startFrameGeneration, stopFrameGeneration, setSharpness, videoRunt
 declare global {
     interface Window {
         XStreaming: typeof Preload;
-        videoEffects?: { metal: boolean, vulkan: boolean, start: typeof startFrameGeneration, stop: typeof stopFrameGeneration, setSharpness: typeof setSharpness, runtime: typeof videoRuntime };
+        videoEffects?: { metal: boolean, vulkan: boolean, windowsVulkan: boolean, start: typeof startFrameGeneration, stop: typeof stopFrameGeneration, setSharpness: typeof setSharpness, runtime: typeof videoRuntime };
         _xboxTitleId: any;
         gpState?: any;
     }
