@@ -62,7 +62,7 @@ async function stream(mode, fsr, loopback, height, duration, pause, motion, auto
     receiver.onicecandidate = e => e.candidate && sender.addIceCandidate(e.candidate)
     receiver.ontrack = e => { video.srcObject = new MediaStream([e.track]) }
     const transceiver = sender.addTransceiver(track, { direction: 'sendonly' })
-    if (mode === 'lsfg' && navigator.platform.startsWith('Mac')) {
+    if (mode === 'lsfg' && (navigator.platform.startsWith('Mac') || navigator.platform.startsWith('Linux'))) {
       const params = transceiver.sender.getParameters()
       params.degradationPreference = 'maintain-resolution'
       params.encodings[0].maxBitrate = 60000000

@@ -83,14 +83,24 @@
 
 --- a/framegen/src/core/buffer.cpp
 +++ b/framegen/src/core/buffer.cpp
-@@ -39,5 +39,6 @@
+@@ -39,7 +39,14 @@
          if ((memReqs.memoryTypeBits & (1 << i)) && // NOLINTBEGIN
              (memProps.memoryTypes[i].propertyFlags &
 -                (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT))) {
+-            memType.emplace(i);
+-            break;
 +                (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) ==
 +                (VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT | VK_MEMORY_PROPERTY_HOST_COHERENT_BIT)) {
-             memType.emplace(i);
-             break;
++            // Readback via write-combined memory is extremely slow on some drivers.
++            // Keep the first coherent fallback for heaps with no cached type.
++            if (!memType) memType = i;
++            if (!(usage & VK_BUFFER_USAGE_TRANSFER_DST_BIT) ||
++                (memProps.memoryTypes[i].propertyFlags & VK_MEMORY_PROPERTY_HOST_CACHED_BIT)) {
++                memType = i;
++                break;
++            }
+         } // NOLINTEND
+     }
 --- a/framegen/src/core/commandbuffer.cpp
 +++ b/framegen/src/core/commandbuffer.cpp
 @@ -36,4 +36,5 @@
