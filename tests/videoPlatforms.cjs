@@ -9,7 +9,7 @@ const { PassThrough } = require('node:stream')
 const bundle = fs.readFileSync(path.resolve(__dirname, '../app/preload.js'), 'utf8')
 
 async function check(platform, arch, scenario = 'auto') {
-  const enabled = ['auto', 'opt-in', 'failed', 'exit', 'no-xid', 'spawn-error'].includes(scenario)
+  const enabled = ['auto', 'opt-in', 'failed', 'exit', 'no-xid', 'spawn-error', 'high-refresh'].includes(scenario)
   const api = {}
   const native = []
   const noop = () => {}
@@ -20,7 +20,8 @@ async function check(platform, arch, scenario = 'auto') {
   worker.stdin.on('data', data => input.push(data))
   const mock = {
     contextBridge: { exposeInMainWorld: (name, value) => { api[name] = value } },
-    ipcRenderer: { invoke: async () => ({path: 'test.dll', status: 'ready', refreshHz: 60, xid: scenario === 'no-xid' ? undefined : 123}) },
+    ipcRenderer: { invoke: async () => ({path: 'test.dll', status: 'ready',
+      refreshHz: scenario === 'high-refresh' ? 120 : 60, xid: scenario === 'no-xid' ? undefined : 123}) },
   }
   const context = {
     module: {exports: {}}, exports: {}, console, __dirname, performance, Buffer, Uint8Array, setInterval, clearInterval,
@@ -69,9 +70,10 @@ async function check(platform, arch, scenario = 'auto') {
     const unit = new Uint8Array([0, 0, 1, 0x65])
     video.prepareVideo()
     const statuses = []
-    await video.start({mode:'lsfg', fps:30, lsfgFactor:2, fsr:false, sharpness:2}, s=>statuses.push(s))
+    const lsfgFactor = scenario === 'auto' || scenario === 'high-refresh' ? 0 : 2
+    await video.start({mode:'lsfg', fps:30, lsfgFactor, fsr:false, sharpness:2}, s=>statuses.push(s))
     try {
-      if (scenario === 'no-xid' || scenario === 'spawn-error') {
+      if (scenario === 'no-xid' || scenario === 'spawn-error' || scenario === 'high-refresh') {
         assert.equal(video.compressedVideo(unit, 1, true), null)
         return
       }
@@ -105,7 +107,7 @@ async function check(platform, arch, scenario = 'auto') {
 }
 
 ;(async () => {
-  for (const scenario of ['auto','opt-in','off','missing','headless','no-gpu','denied','no-xid','failed','exit','spawn-error']) {
+  for (const scenario of ['auto','opt-in','off','missing','headless','no-gpu','denied','no-xid','failed','exit','spawn-error','high-refresh']) {
     await check('linux','x64',scenario)
   }
   await check('win32','x64')

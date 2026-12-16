@@ -81,7 +81,9 @@ export async function startFrameGeneration(options: Options, report: (status: St
         return
     }
     const runtime = info.path
-    if (!retry && directPath && info.xid && hasVideoTap() && options.fps === 30 && options.lsfgFactor === 2 && !fsr) {
+    const hz = info.refreshHz || 60
+    let factor = metal || vulkan ? lsfgMultiplier(options.lsfgFactor, fps, hz) : 2
+    if (!retry && directPath && info.xid && hasVideoTap() && options.fps === 30 && factor === 2 && !fsr) {
         try {
             stopSession = directVideo(binaryPath('build/linux/lsfg-dmabuf'), runtime, info.xid, () => {
                 state.frameGeneration = 'active'
@@ -110,8 +112,6 @@ export async function startFrameGeneration(options: Options, report: (status: St
     const paced = linux && options.fps === 30
     let lastResult = performance.now(), since = lastResult
     let displayed = 0, accepted = 0, baseline = 0
-    const hz = info.refreshHz || 60
-    let factor = metal || vulkan ? lsfgMultiplier(options.lsfgFactor, fps, hz) : 2
     let phases = metal || vulkan ? lsfgPhases(factor, fps, hz) : [1, 2]
     let xeOutput: Frame
     let xeReady = false

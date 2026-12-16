@@ -699,7 +699,7 @@ function Stream() {
     if (xPlayer !== undefined) {
       const tap = window.videoEffects?.compressedVideo;
       const direct = tap && !settings.force_software_decode && settings.frame_generation === "lsfg" && !settings.fsr && !settings.video_format &&
-        Number(settings.frame_generation_fps) === 30 && Number(settings.metal_factor) === 2 &&
+        Number(settings.frame_generation_fps) === 30 && [0, 2].includes(Number(settings.metal_factor)) &&
         "createEncodedStreams" in RTCRtpReceiver.prototype && "createEncodedStreams" in RTCRtpSender.prototype;
       if (direct) xPlayer._webrtcConfiguration.encodedInsertableStreams = true;
       const server_url: any = router.query.server_url;
