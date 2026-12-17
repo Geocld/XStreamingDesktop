@@ -929,7 +929,32 @@ function Stream() {
                 setLoadingText(t("Exchange ICE successfully..."));
                 console.log("iceResult:", iceResult);
 
-                xPlayer.setIceCandidates(iceResult);
+                // A higher ICE priority alone cannot prevent a reflexive pair
+                // being nominated first on hosts with several interfaces.
+                const pc = xPlayer._webrtcClient as RTCPeerConnection;
+                if (iceResult[0]?.preferLan && pc && iceResult.length > 2) {
+                  xPlayer.setIceCandidates([iceResult[0]]);
+                  const fallback = () => {
+                    if (pc === xPlayer._webrtcClient && pc.signalingState !== "closed") {
+                      xPlayer.setIceCandidates(iceResult.slice(1));
+                    }
+                  };
+                  setTimeout(() => {
+                    if (pc.connectionState !== "connected") {
+                      fallback();
+                      return;
+                    }
+                    pc.getStats().then(stats => {
+                      let video = false;
+                      stats.forEach(r => {
+                        if (r.type === "inbound-rtp" && r.kind === "video" && r.bytesReceived > 0) video = true;
+                      });
+                      if (!video) fallback();
+                    }).catch(fallback);
+                  }, 3500);
+                } else {
+                  xPlayer.setIceCandidates(iceResult);
+                }
 
                 // All done. Waiting for the event 'connectionstate' to be triggered
               })

@@ -1,3 +1,5 @@
+import { networkInterfaces } from "node:os";
+import { isIPv4 } from "node:net";
 import https from "https";
 import Application from "../application";
 import { Address6 } from "ip-address";
@@ -583,12 +585,36 @@ export default class xCloudApi {
               });
             }
 
+            // Home streaming on multi-interface Linux hosts can nominate a
+            // reflexive pair that completes ICE but never receives media.
+            // Give a same-subnet console first priority, retaining all fallbacks.
+            let preferLan = false;
+            if (process.platform === "linux" && this._type === "home" && !settings.ipv6) {
+              const interfaces = Object.values(networkInterfaces()).flat().filter(
+                nic => nic && !nic.internal && nic.family === "IPv4" && nic.netmask !== "0.0.0.0"
+              );
+              const local = lst.findIndex(({ ip, protocol, the_rest }) => {
+                if (protocol.toLowerCase() !== "udp" || !/^typ host(?: |$)/.test(the_rest) || !isIPv4(ip)) return false;
+                const octets = ip.split(".").map(Number);
+                if (octets[0] !== 10 && !(octets[0] === 172 && octets[1] >= 16 && octets[1] <= 31)
+                  && !(octets[0] === 192 && octets[1] === 168)) return false;
+                return interfaces.some(({ address, netmask }) => {
+                  const own = address.split(".").map(Number);
+                  return address !== ip && netmask.split(".").every((mask, i) =>
+                    ((own[i] ^ octets[i]) & Number(mask)) === 0);
+                });
+              });
+              preferLan = local >= 0;
+              if (local > 0) lst.unshift(...lst.splice(local, 1));
+            }
+
             const newCandidates = [];
             let foundation = 1;
 
             const newCandidate = (candidate) => {
               return {
                 candidate: candidate,
+                ...(preferLan && foundation === 1 ? { preferLan: true } : {}),
                 messageType: "iceCandidate",
                 sdpMLineIndex: "0",
                 sdpMid: "0",
