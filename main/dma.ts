@@ -56,8 +56,9 @@ export function compressedVideo(data: Uint8Array, timestamp: number, key: boolea
     }
     pending.push(unit)
     size += data.byteLength
-    // Until the worker owns the stream, leave the browser in control.
-    return false
+    // Reserve this GOP for the native probe. Starting Chromium on the first
+    // IDR and then starving it stalled incoming frames on the Ally.
+    return true
 }
 
 export function directVideo(path: string, dll: string, xid: number, active: () => void, fallback: () => void) {
@@ -144,9 +145,9 @@ export function directVideo(path: string, dll: string, xid: number, active: () =
         } finally {
             worker.stdin.uncork()
         }
-        // Keep feeding Chromium throughout the probe, including the first
-        // IDR. Missing VA plugins or an incompatible modifier cost no IDR.
-        return ready
+        // Packet ownership is separate from confirming successful presentation.
+        // On failure releaseVideo() switches the receiver back at an IDR.
+        return true
     }
     collecting = false
     for (const unit of pending) send?.(unit)

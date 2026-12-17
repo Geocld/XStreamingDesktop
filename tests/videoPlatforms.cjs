@@ -71,14 +71,18 @@ async function check(platform, arch, scenario = 'auto') {
     video.prepareVideo()
     const statuses = []
     const lsfgFactor = scenario === 'auto' || scenario === 'high-refresh' ? 0 : 2
+    // The first keyframe may arrive before the connected event starts the worker.
+    if (scenario === 'auto') assert.equal(video.compressedVideo(unit, 2, true), true)
     await video.start({mode:'lsfg', fps:30, lsfgFactor, fsr:false, sharpness:2}, s=>statuses.push(s))
     try {
       if (scenario === 'no-xid' || scenario === 'spawn-error' || scenario === 'high-refresh') {
         assert.equal(video.compressedVideo(unit, 1, true), null)
         return
       }
-      assert.equal(video.compressedVideo(unit, 1, false), false)
-      assert.equal(video.compressedVideo(unit, 2, true), false)
+      if (scenario !== 'auto') {
+        assert.equal(video.compressedVideo(unit, 1, false), false)
+        assert.equal(video.compressedVideo(unit, 2, true), true)
+      }
       worker.stdout.write('{"input":30,"output":60,"display":60}\n')
       assert.deepEqual(statuses, [])
       if (scenario === 'failed') {
