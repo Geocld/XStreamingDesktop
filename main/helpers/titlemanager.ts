@@ -110,13 +110,13 @@ export default class TitleManager {
                             a.ProductTitle.localeCompare(b.ProductTitle),
                         );
                         mergedTitles = mergedTitles.reduce((acc, current) => {
-                        const exists = acc.find(
-                            item => item.ProductTitle === current.ProductTitle,
-                        );
-                        if (!exists) {
-                            acc.push(current);
-                        }
-                        return acc;
+                            const exists = acc.find(
+                                (item: any) => item.productId === current.productId,
+                            );
+                            if (!exists) {
+                                acc.push(current);
+                            }
+                            return acc;
                         }, []);
                         resolve(mergedTitles)
                     });
