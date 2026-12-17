@@ -56,12 +56,29 @@ export function compressedVideo(data: Uint8Array, timestamp: number, key: boolea
     }
     pending.push(unit)
     size += data.byteLength
-    // Reserve this GOP for the native probe. Starting Chromium on the first
-    // IDR and then starving it stalled incoming frames on the Ally.
+    // Keep the whole GOP for the native probe. The receiver also forwards
+    // keyframes to keep Chromium's WebRTC receive pipeline progressing.
     return true
 }
 
 export function directVideo(path: string, dll: string, xid: number, active: () => void, fallback: () => void) {
+    let stop = startPresenter(path, dll, xid, active, wasPresenting => {
+        // One restart on the existing connection, only for a proven device.
+        // Re-arm synchronously so the tap waits for a new IDR instead of
+        // permanently switching to Chromium between the two processes.
+        if (wasPresenting) {
+            prepareVideo()
+            try {
+                stop = startPresenter(path, dll, xid, () => {}, fallback)
+                return
+            } catch { releaseVideo() }
+        }
+        fallback()
+    })
+    return () => stop()
+}
+
+function startPresenter(path: string, dll: string, xid: number, active: () => void, fallback: (ready: boolean) => void) {
     const worker = spawn(path, [dll, String(xid)], { stdio: ['pipe', 'pipe', 'pipe'] })
     const marker = document.createElement('span')
     marker.hidden = true
@@ -81,7 +98,7 @@ export function directVideo(path: string, dll: string, xid: number, active: () =
     function fail() {
         if (stopped) return
         stop()
-        fallback()
+        fallback(ready)
     }
     const watchdog = setInterval(() => {
         if (performance.now() - last > (ready ? 3000 : 9000)) fail()

@@ -335,6 +335,20 @@ struct Presenter {
     }
 };
 
+constexpr uint64_t sampleFps=30;
+constexpr bool continuousPair(uint64_t previous, uint64_t current, uint32_t missed) {
+    // Allow half a source period of jitter. Use media time, not packet arrival
+    // time, and never bridge a sample evicted by the bounded sink queue.
+    constexpr uint64_t limit=GST_SECOND*3/(2*sampleFps);
+    return !missed && current>previous && current-previous<=limit;
+}
+static_assert(continuousPair(0,GST_SECOND/30,0));
+static_assert(continuousPair(0,50*GST_MSECOND,0));
+static_assert(!continuousPair(0,50*GST_MSECOND+1,0));
+static_assert(!continuousPair(0,2*GST_SECOND/30,0));
+static_assert(!continuousPair(0,GST_SECOND/30,1));
+static_assert(!continuousPair(1,1,0) && !continuousPair(1,0,0));
+
 struct Feed {
     // Little-endian length, RTP timestamp, HUD and menu cut-outs.
     struct Header { uint32_t size, timestamp, mask, menu; };
@@ -362,7 +376,7 @@ struct Feed {
         feed.surfaces.mark();
         ++feed.decoded;
         const auto pts=GST_BUFFER_PTS(GST_PAD_PROBE_INFO_BUFFER(info));
-        constexpr uint64_t period=GST_SECOND/30;
+        constexpr uint64_t period=GST_SECOND/sampleFps;
         if(feed.next && pts>=feed.previousPts && pts+period/4<feed.next) return GST_PAD_PROBE_DROP;
         if(!feed.next || pts<feed.previousPts || pts>feed.next+period*3/4) feed.next=pts;
         feed.previousPts=pts;
@@ -496,12 +510,12 @@ void directStream(Vulkan& vk,VkInstance instance,uint32_t parent) {
         std::unique_ptr<GstSample,decltype(&gst_sample_unref)> held(sample,gst_sample_unref);
         auto* buffer=gst_sample_get_buffer(sample);
         const auto index=GPOINTER_TO_UINT(gst_mini_object_get_qdata(GST_MINI_OBJECT(buffer),feed.sequence));
-        dropped+=index-sequence-1;
+        const uint32_t missed=index-sequence-1;
+        dropped+=missed;
         sequence=index;
         stats.waitMax=std::max(stats.waitMax,ms()-pull);
         stats.decoded+=feed.decoded.exchange(0);
         const uint64_t pts=GST_BUFFER_PTS(buffer);
-        constexpr uint64_t period=GST_SECOND/30;
         GstVideoInfo info{};
         require(gst_video_info_from_caps(&info,gst_sample_get_caps(sample)),"video caps");
         if(!ctx) {
@@ -527,13 +541,17 @@ void directStream(Vulkan& vk,VkInstance instance,uint32_t parent) {
         const double converted=ms();
         stats.convertMax=std::max(stats.convertMax,converted-before);
         stats.convert+=converted-before;
+        // Always advance LSFG history so the next pair starts at this source.
         ctx->present(vk,-1,{});
         check(vkQueueWaitIdle(vk.device.getComputeQueue()),"generation");
         stats.workMax=std::max(stats.workMax,ms()-converted);
         stats.work+=ms()-converted;
         ++stats.input;
-        const bool pair=warm && pts>last && pts-last<=80000000;
-        if(warm && pts>last+period*3/2+GST_MSECOND) ++stats.gaps;
+        const bool pair=warm && continuousPair(last,pts,missed);
+        if(warm && !pair) {
+            ++stats.gaps;
+            due=Clock::now();
+        }
         last=pts;
         warm=true;
         if(!visible && menu!=UINT32_MAX) {

@@ -6,7 +6,30 @@ const path = require('node:path')
 const vm = require('node:vm')
 const { EventEmitter } = require('node:events')
 const { PassThrough } = require('node:stream')
+const { createVideoRoute } = require('../renderer/lib/directVideo.ts')
 const bundle = fs.readFileSync(path.resolve(__dirname, '../app/preload.js'), 'utf8')
+
+function checkVideoRoute() {
+  const frame = (timestamp, type = 'delta') => ({timestamp, type, data: new ArrayBuffer(4)})
+  let active = true, requests = 0
+  const native = []
+  const forward = createVideoRoute((data, timestamp, key) => {
+    assert.ok(data instanceof Uint8Array)
+    if (!active) return null
+    native.push([timestamp, key])
+    return true
+  }, () => { ++requests })
+  // Returning only the first keyframe can stall reception after a few seconds.
+  const browser = [frame(1, 'key'), frame(2), frame(3, 'key'), frame(4)].filter(forward)
+  assert.deepEqual(native, [[1,true], [2,false], [3,true], [4,false]])
+  assert.deepEqual(browser.map(frame => frame.timestamp), [1,3])
+  assert.equal(requests, 0)
+  active = false
+  assert.equal(forward(frame(5)), false)
+  assert.equal(requests, 1)
+  assert.equal(forward(frame(6, 'key')), true)
+  assert.equal(forward(frame(7)), true)
+}
 
 async function check(platform, arch, scenario = 'auto') {
   const enabled = ['auto', 'opt-in', 'failed', 'exit', 'no-xid', 'spawn-error', 'high-refresh'].includes(scenario)
@@ -14,10 +37,7 @@ async function check(platform, arch, scenario = 'auto') {
   const native = []
   const noop = () => {}
   const input = []
-  const worker = Object.assign(new EventEmitter(), {
-    stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: noop,
-  })
-  worker.stdin.on('data', data => input.push(data))
+  let worker, launches = 0
   const mock = {
     contextBridge: { exposeInMainWorld: (name, value) => { api[name] = value } },
     ipcRenderer: { invoke: async () => ({path: 'test.dll', status: 'ready',
@@ -41,6 +61,11 @@ async function check(platform, arch, scenario = 'auto') {
         assert.ok(platform === 'linux' && enabled)
         assert.ok(binary.endsWith('lsfg-dmabuf'))
         if (scenario === 'spawn-error') throw Error('spawn failed')
+        launches++
+        worker = Object.assign(new EventEmitter(), {
+          stdin: new PassThrough(), stdout: new PassThrough(), stderr: new PassThrough(), kill: noop,
+        })
+        worker.stdin.on('data', data => input.push(data))
         return worker
       } }
       return require(name)
@@ -87,22 +112,30 @@ async function check(platform, arch, scenario = 'auto') {
       assert.deepEqual(statuses, [])
       if (scenario === 'failed') {
         worker.emit('error', Error('missing VA decoder'))
+        assert.equal(launches, 1)
         assert.equal(video.compressedVideo(unit, 3, false), null)
         return
       }
       worker.stdout.write('{"presented":true}\n')
       assert.deepEqual(statuses, ['active'])
       assert.equal(video.compressedVideo(unit, 3, false), true)
-      if (scenario === 'exit') {
-        worker.emit('exit', 1)
-        assert.equal(video.compressedVideo(unit, 4, false), null)
-      }
       const packets = Buffer.concat(input)
       assert.equal(packets.length, 40)
       assert.equal(packets.readUInt32LE(0), 4)
       assert.equal(packets.readUInt32LE(4), 2)
       assert.equal(packets.readUInt32LE(24), 3)
       assert.deepEqual(packets.subarray(16,20), Buffer.from(unit))
+      if (scenario === 'exit') {
+        worker.emit('exit', 1)
+        assert.equal(launches, 2)
+        assert.equal(video.compressedVideo(unit, 4, false), false)
+        assert.equal(video.compressedVideo(unit, 5, true), true)
+        worker.stdout.write('{"presented":true}\n')
+        assert.deepEqual(statuses, ['active'])
+        worker.emit('exit', 1)
+        assert.equal(launches, 2)
+        assert.equal(video.compressedVideo(unit, 6, false), null)
+      }
     } finally {
       video.stop()
     }
@@ -111,6 +144,7 @@ async function check(platform, arch, scenario = 'auto') {
 }
 
 ;(async () => {
+  checkVideoRoute()
   for (const scenario of ['auto','opt-in','off','missing','headless','no-gpu','denied','no-xid','failed','exit','spawn-error','high-refresh']) {
     await check('linux','x64',scenario)
   }

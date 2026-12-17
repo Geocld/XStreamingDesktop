@@ -25,6 +25,7 @@ import TextModal from "../../components/TextModal";
 import { useSettings } from "../../context/userContext";
 import { getStaticPaths, makeStaticProperties } from "../../lib/get-static";
 import Ipc from "../../lib/ipc";
+import { createVideoRoute } from "../../lib/directVideo";
 import { configureDimensions } from "../../lib/streamDimensions";
 import { frameGenerator } from "../../../shared/frameGeneration";
 import { getSharpness } from "../../common/fsrSettings";
@@ -721,37 +722,13 @@ function Stream() {
       if (direct) {
         window.videoEffects.prepareVideo();
         const pc = xPlayer._webrtcClient;
-        let nativeOwnsVideo = false, bypass = false, lastRequest = -Infinity;
+        const forwardToBrowser = createVideoRoute(tap, () => xPlayer.getChannelProcessor("control")?.requestKeyframeRequest());
         for (const endpoint of [...pc.getReceivers(), ...pc.getSenders()]) {
           const {readable, writable} = (endpoint as any).createEncodedStreams();
           const stream = endpoint instanceof RTCRtpReceiver && endpoint.track.kind === 'video'
             ? readable.pipeThrough(new TransformStream({
                 transform(frame, controller) {
-                  const key = frame.type === "key";
-                  if (!bypass) {
-                    try {
-                      const taken = tap(new Uint8Array(frame.data), frame.timestamp, key);
-                      if (taken) {
-                        nativeOwnsVideo = true;
-                        return;
-                      }
-                      // Stop copying compressed data into the preload after fallback.
-                      bypass = taken === null;
-                    } catch { bypass = true; }
-                  }
-                  // After a handoff Chromium has no valid reference frames.
-                  // Request an IDR immediately, without touching audio or ICE.
-                  if (nativeOwnsVideo && !key) {
-                    const now = performance.now();
-                    if (now - lastRequest > 500) {
-                      lastRequest = now;
-                      try { xPlayer.getChannelProcessor("control")?.requestKeyframeRequest(); }
-                      catch { /* The player also requests a periodic IDR. */ }
-                    }
-                    return;
-                  }
-                  nativeOwnsVideo = false;
-                  controller.enqueue(frame);
+                  if (forwardToBrowser(frame)) controller.enqueue(frame);
                 }
               })) : readable;
           stream.pipeTo(writable).catch(() => {});
