@@ -149,6 +149,15 @@ jobs:
       - name: Install yarn dependencies
         run: yarn
 
+      - name: Install Vulkan and VA-API presenter dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends libvulkan-dev libssl-dev glslang-tools pkg-config \
+            libgstreamer-plugins-bad1.0-dev libgstreamer-plugins-base1.0-dev \
+            libva-dev libdrm-dev libxcb1-dev libxcb-shape0-dev
+          echo "XS_DMABUF=ON" >> "$GITHUB_ENV"
+
       - name: Build/release Electron app
         uses: samuelmeuli/action-electron-builder@v1.6.0
         with:

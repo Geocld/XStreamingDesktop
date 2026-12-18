@@ -84,7 +84,7 @@ function ActionBar(props) {
         <DrawerContent className="h-[100dvh] max-h-[100dvh] overflow-hidden text-sm">
           <>
             <DrawerBody className="h-full min-h-0 overflow-hidden p-0">
-              <div className="flex h-full min-h-0 flex-col">
+              <div data-stream-menu="right" className="flex h-full min-h-0 flex-col">
                 <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-3">
                   <div className="flex flex-col gap-3 pb-3">
                     {

@@ -2,7 +2,8 @@ import { useState, useEffect } from "react";
 import { useTranslation } from "next-i18next";
 import { useSettings } from "../context/userContext";
 
-type FrameRates = { input: number, output: number }
+type FrameRates = { engine: string, detected?: number, input: number, output: number, display: number,
+  direct?: { width: number, height: number, decode: number, dropped: number } }
 
 function frameRates(): FrameRates | undefined {
   const raw = document.getElementById("video-effects")?.dataset.rates;
@@ -46,9 +47,12 @@ function Perform({ xPlayer, connectState }) {
         xPlayer.getStreamState(),
         negotiatedVideo(xPlayer._webrtcClient).catch(() => undefined),
       ]);
+      const effects = frameRates();
+      const va = effects?.direct;
       if (!disposed) setPerformance({
-        ...perf, effects: frameRates(), effectState: document.documentElement.dataset.frameGeneration,
-        codec: video?.codec, resolution: video?.resolution || perf.resolution,
+        ...perf, effects, effectState: document.documentElement.dataset.frameGeneration,
+        codec: video?.codec, resolution: va ? va.width + " × " + va.height : video?.resolution || perf.resolution,
+        ...(va ? { fps: Math.round(va.decode), fl: String(va.dropped), decode: "--" } : {}),
       });
     };
     const refresh = () => update().catch(() => { /* peer disconnected */ });
@@ -69,10 +73,16 @@ function Perform({ xPlayer, connectState }) {
   }
 
   const rates: FrameRates = performance.effects;
-  const fps = rates ? `${rates.input}+(${rates.output})` : performance.fps ?? "--";
   const details = [
     performance.codec,
-    `FPS: ${fps}`,
+    rates ? t('fg_stream') + ' ' + (performance.fps ?? "--") : `FPS: ${performance.fps ?? "--"}`,
+    ...(rates ? [
+      rates.engine,
+      rates.detected !== undefined && t('fg_detected', { fps: rates.detected || '…' }),
+      t('fg_input') + ' ' + rates.input,
+      t('fg_output') + ' ' + rates.output,
+      t('fg_display') + ' ' + rates.display,
+    ] : []),
     !rates && performance.effectState === 'waiting' && t('fg_waiting'),
     !rates && performance.effectState === 'fallback' && t('fg_fallback'),
   ].filter(Boolean);

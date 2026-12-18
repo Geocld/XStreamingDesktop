@@ -40,14 +40,18 @@ export function createFsr(canvas: HTMLCanvasElement) {
         return t
     }
 
-    const easu = fragmentProgram(gl, __FSR_EASU__)
+    // WebGL flips typed-array uploads on the CPU. Invert the texture
+    // coordinate in the EASU sampler instead, keeping the RGBA rows intact.
+    const sourceShader = __FSR_EASU__.replace(/texture\(iChannel0,\s*p\)/g,
+        'texture(iChannel0, vec2(p.x, 1.0 - p.y))')
+    const easu = fragmentProgram(gl, sourceShader)
     const rcas = fragmentProgram(gl, __FSR_RCAS__)
     const source = texture()
     const scaled = texture()
     const target = gl.createFramebuffer()
     gl.bindFramebuffer(gl.FRAMEBUFFER, target)
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, scaled, 0)
-    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true)
+    if (sourceShader === __FSR_EASU__) gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, true)
     let inputWidth = 0, inputHeight = 0
     let outputWidth = 0, outputHeight = 0
 

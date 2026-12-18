@@ -9,6 +9,7 @@
   "fg_display": "Displayed (draws)",
   "fg_active": "{{engine}} frame generation started",
   "fg_missing": "Missing {{files}}. Using original video.",
+  "fg_vulkan_failed": "lsfg-vk.dll requires Vulkan. Check the file version and GPU driver. Original video restored.",
   "fg_failed": "{{engine}} unavailable. Restored original video.",
   "Xcloud": "Xcloud",
   "Start game": "Start game",

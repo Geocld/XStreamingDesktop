@@ -30,6 +30,8 @@ modules:
         npm_config_offline: 'true'
         yarn_config_cache: /run/build/XStreamingDesktop/flatpak-node/yarn-mirror
     build-commands:
+      # Require both presenters. AUTO would silently omit DMA-BUF if the SDK changes.
+      - XS_DMABUF=ON bash native/video/linux/build.sh
       - yarn --offline
       - yarn run flatpak-build --offline -- --linux
       # Add icon, metadata and desktop file
@@ -38,6 +40,14 @@ modules:
       - install -Dm 644 flatpak/io.github.Geocld.XStreamingDesktop.metainfo.xml ${FLATPAK_DEST}/share/metainfo/${FLATPAK_ID}.appdata.xml
       # Bundle app and dependencies
       - cp -a dist/linux*unpacked /app/main
+      - |
+        set -eu
+        video=/app/main/resources/video/build/linux
+        for worker in lsfg-worker lsfg-dmabuf; do
+          test -x "$video/$worker"
+        done
+        test -s "$video/LICENSE-lsfg-vk.md"
+        test -s "$video/LICENSE-volk"
       # Install app wrapper
       - install -Dm755 -t /app/bin/ ../run.sh
     subdir: main
@@ -46,11 +56,12 @@ modules:
       - type: dir
         path: ..
         dest: main
-      # - type: git
-      #   url: https://github.com/Geocld/XStreaming-desktop
-      #   tag: v1.4.0
-      #   commit: 862b0e2502eeb9539126ba7a8d4aeb630a41b148
-      #   dest: main
+      # Keep the MIT revision and archive digest in sync with native/video/linux/build.sh.
+      - type: file
+        url: https://codeload.github.com/PancakeTAS/lsfg-vk/tar.gz/ff1a0f72a7d6d08b84d58b7b4dc5f05c9f904f98
+        sha256: a17df3d09c7f41d38ca5c6564ef692e0cb3956810c0203c6c977231746863d47
+        dest: main/native/video/build
+        dest-filename: lsfg-vk.tar.gz
       - yarn-sources.json
       - type: inline
         dest-filename: .yarnrc

@@ -25,6 +25,7 @@ import TextModal from "../../components/TextModal";
 import { useSettings } from "../../context/userContext";
 import { getStaticPaths, makeStaticProperties } from "../../lib/get-static";
 import Ipc from "../../lib/ipc";
+import { createVideoRoute } from "../../lib/directVideo";
 import { configureDimensions } from "../../lib/streamDimensions";
 import { frameGenerator } from "../../../shared/frameGeneration";
 import { getSharpness } from "../../common/fsrSettings";
@@ -697,6 +698,11 @@ function Stream() {
     }, 100);
 
     if (xPlayer !== undefined) {
+      const tap = window.videoEffects?.compressedVideo;
+      const direct = tap && !settings.force_software_decode && settings.frame_generation === "lsfg" && !settings.fsr && !settings.video_format &&
+        Number(settings.frame_generation_fps) === 30 && [0, 2, 3, 4].includes(Number(settings.metal_factor)) &&
+        "createEncodedStreams" in RTCRtpReceiver.prototype && "createEncodedStreams" in RTCRtpSender.prototype;
+      if (direct) xPlayer._webrtcConfiguration.encodedInsertableStreams = true;
       const server_url: any = router.query.server_url;
       const server_username: any = router.query.server_username;
       const server_credential: any = router.query.server_credential;
@@ -713,6 +719,21 @@ function Stream() {
         xPlayer.bind();
       }
 
+      if (direct) {
+        window.videoEffects.prepareVideo();
+        const pc = xPlayer._webrtcClient;
+        const forwardToBrowser = createVideoRoute(tap, () => xPlayer.getChannelProcessor("control")?.requestKeyframeRequest());
+        for (const endpoint of [...pc.getReceivers(), ...pc.getSenders()]) {
+          const {readable, writable} = (endpoint as any).createEncodedStreams();
+          const stream = endpoint instanceof RTCRtpReceiver && endpoint.track.kind === 'video'
+            ? readable.pipeThrough(new TransformStream({
+                transform(frame, controller) {
+                  if (forwardToBrowser(frame)) controller.enqueue(frame);
+                }
+              })) : readable;
+          stream.pipeTo(writable).catch(() => {});
+        }
+      }
       console.log("streamType:", streamType);
       console.log("serverId:", serverId);
       console.log("settings:", settings);
@@ -885,7 +906,32 @@ function Stream() {
                 setLoadingText(t("Exchange ICE successfully..."));
                 console.log("iceResult:", iceResult);
 
-                xPlayer.setIceCandidates(iceResult);
+                // A higher ICE priority alone cannot prevent a reflexive pair
+                // being nominated first on hosts with several interfaces.
+                const pc = xPlayer._webrtcClient as RTCPeerConnection;
+                if (iceResult[0]?.preferLan && pc && iceResult.length > 2) {
+                  xPlayer.setIceCandidates([iceResult[0]]);
+                  const fallback = () => {
+                    if (pc === xPlayer._webrtcClient && pc.signalingState !== "closed") {
+                      xPlayer.setIceCandidates(iceResult.slice(1));
+                    }
+                  };
+                  setTimeout(() => {
+                    if (pc.connectionState !== "connected") {
+                      fallback();
+                      return;
+                    }
+                    pc.getStats().then(stats => {
+                      let video = false;
+                      stats.forEach(r => {
+                        if (r.type === "inbound-rtp" && r.kind === "video" && r.bytesReceived > 0) video = true;
+                      });
+                      if (!video) fallback();
+                    }).catch(fallback);
+                  }, 3500);
+                } else {
+                  xPlayer.setIceCandidates(iceResult);
+                }
 
                 // All done. Waiting for the event 'connectionstate' to be triggered
               })
@@ -1150,18 +1196,19 @@ function Stream() {
     const generator = frameGenerator(mode);
     if (connectState !== "connected" || !generator || !window.videoEffects) return;
     window.videoEffects.start({
-      mode, fps: Number(settings.frame_generation_fps), metalFactor: Number(settings.metal_factor),
+      mode, fps: Number(settings.frame_generation_fps), lsfgFactor: Number(settings.metal_factor),
+      lsfgBackend: settings.lsfg_backend,
       fsr: settings.fsr, sharpness: getSharpness(),
     }, (status) => {
       const engine = generator.label;
-      const files = mode === 'lsfg' ? 'Lossless.dll' : 'libxess_fg.dll + libxell.dll';
+      const files = mode === 'lsfg' ? (window.videoEffects.metal ? 'Lossless.dll' : 'Lossless.dll / lsfg-vk.dll') : 'libxess_fg.dll + libxell.dll';
       addToast({
         title: t(`fg_${status}`, { engine, files }),
         color: status === "active" ? "success" : "warning",
       });
     });
     return () => window.videoEffects.stop();
-  }, [connectState, settings.frame_generation, settings.frame_generation_fps, settings.metal_factor, settings.fsr, t]);
+  }, [connectState, settings.frame_generation, settings.frame_generation_fps, settings.metal_factor, settings.lsfg_backend, settings.fsr, t]);
 
   const resizePlayer = (prefRatio) => {
     let targetWidth = '';

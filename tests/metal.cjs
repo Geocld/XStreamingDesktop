@@ -4,7 +4,7 @@ const { execFileSync } = require('node:child_process')
 const fs = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
-const { importMetal, metalRuntime } = require('../main/metalRuntime.ts')
+const { importLsfg, lsfgRuntime } = require('../main/lsfgRuntime.ts')
 
 function checkFrames(dir, dll) {
   process.env.LSFG_DLL = dll
@@ -51,13 +51,13 @@ async function test() {
     execFileSync(join(dir, 'lsfg-metal'), [input], {
       env: { HOME: tmp, PATH: '', DEVELOPER_DIR: '/nonexistent', LSFG_CACHE: join(tmp, 'cache') }
     })
-    const saved = await importMetal(dir, tmp, input)
+    const saved = await importLsfg(dir, tmp, input)
     assert.equal(saved, join(tmp, 'lsfg', 'Lossless.dll'))
     fs.unlinkSync(input)
-    assert.equal(await metalRuntime(dir, saved), 'ready')
+    assert.equal(await lsfgRuntime(dir, saved), 'ready')
     checkFrames(dir, saved)
     fs.writeFileSync(input, 'invalid')
-    assert.equal(await importMetal(dir, tmp, input), undefined)
+    assert.equal(await importLsfg(dir, tmp, input), undefined)
     assert.deepEqual(fs.readFileSync(saved), fs.readFileSync(dll))
     console.log('Verified offline conversion, private copy and invalid replacement rollback')
   } finally {

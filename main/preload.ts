@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer, shell } from 'electron'
 import pkg from '../package.json'
-import { startFrameGeneration, stopFrameGeneration, setSharpness, videoRuntime } from './videoEffects'
+import { startFrameGeneration, stopFrameGeneration, setSharpness, videoRuntime, hasVulkanWorker, directPath } from './videoEffects'
+import { compressedVideo, prepareVideo } from './dma'
 
 export const Preload = {
 
@@ -77,9 +78,12 @@ export const Preload = {
 contextBridge.exposeInMainWorld('XStreaming', Preload)
 
 const metal = process.platform === 'darwin' && process.arch === 'arm64' && parseInt(process.getSystemVersion()) >= 15
-if (process.platform === 'win32' || metal) {
+const vulkan = process.platform === 'linux' && hasVulkanWorker()
+if (process.platform === 'win32' || metal || vulkan) {
     contextBridge.exposeInMainWorld('videoEffects', {
-        metal,
+        metal, vulkan,
+        ...(directPath ? { compressedVideo, prepareVideo } : {}),
+        windowsVulkan: process.platform === 'win32' && hasVulkanWorker(),
         start: startFrameGeneration,
         stop: stopFrameGeneration,
         setSharpness,
