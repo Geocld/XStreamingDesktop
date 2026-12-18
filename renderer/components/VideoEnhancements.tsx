@@ -30,7 +30,7 @@ function LsfgControl() {
       if (result.rejected) {
         addToast({ title: t("runtime_rejected", { files: "Lossless.dll" }), color: "warning" });
       } else if (!ready && result.status === "ready") {
-        setSettings({ ...settings, frame_generation: "lsfg", frame_generation_fps: "0" });
+        setSettings({ ...settings, frame_generation: "lsfg" });
       }
       setReady(result.status === "ready");
     } catch {
@@ -113,7 +113,9 @@ export default function VideoEnhancements() {
               <div className="flex flex-wrap items-center gap-4 border-t border-divider pt-4">
                 <div className="flex-1 basis-64">
                   <h3 className="text-sm font-medium">{t("fg_multiplier")}</h3>
-                  <p className="mt-1 text-sm text-default-500">{t("fg_multiplier_desc")}</p>
+                  <p className="mt-1 text-sm text-default-500">
+                    {t(vulkan && window.videoEffects.compressedVideo ? "fg_multiplier_direct_desc" : "fg_multiplier_desc")}
+                  </p>
                 </div>
                 <RadioGroup orientation="horizontal" size="sm" aria-label={t("fg_multiplier")}
                   value={settings.metal_factor || "0"}

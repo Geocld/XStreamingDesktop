@@ -7,6 +7,7 @@
   "fg_backend_desc": "自動では Vulkan 1.3 を優先し、失敗した場合は Direct3D 11（2× のみ）に切り替えます。",
   "fg_multiplier": "フレーム生成倍率",
   "fg_multiplier_desc": "自動ではゲームのフレームレートと画面のリフレッシュレートに応じて 2×～4× を選択します。倍率が高いほど GPU 負荷が増えます。",
+  "fg_multiplier_direct_desc": "30 FPS 固定、標準の画面比率、FSR オフの場合、自動では VA-API による直接デコードで 2× を優先します。利用できない場合は画面のリフレッシュレートに応じて 2×～4× を選択します。",
   "fg_vulkan_desc": "正規の Lossless.dll を選択すると、この端末にコピーが保存されます。Vulkan 1.3 対応の GPU とドライバーが必要です。追加の Vulkan レイヤーは不要です。",
   "fg_metal_desc": "正規の Lossless.dll を選択してください。この Mac にコピーして自動変換します。追加のツールは不要です。",
   "fg_metal_import": "読み込んで有効化",

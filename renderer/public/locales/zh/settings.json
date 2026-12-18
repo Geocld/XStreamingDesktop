@@ -7,6 +7,7 @@
   "fg_backend_desc": "自动模式优先使用 Vulkan 1.3，失败时切换到 Direct3D 11（仅支持 2×）。",
   "fg_multiplier": "插帧倍数",
   "fg_multiplier_desc": "自动根据游戏帧率和屏幕刷新率选择 2× 到 4×。倍数越高，GPU 负载越大。",
+  "fg_multiplier_direct_desc": "固定 30 FPS、默认画面比例且关闭 FSR 时，自动倍数优先使用 VA-API 硬解直连 2×。不可用时按屏幕刷新率选择 2× 至 4×。",
   "fg_vulkan_desc": "选择正版 Lossless.dll，应用会在本机保存副本。需要支持 Vulkan 1.3 的显卡和驱动，无需安装额外的 Vulkan 层。",
   "fg_metal_desc": "选择正版 Lossless.dll，应用会在本机保存副本并自动完成转换。无需安装其他工具。",
   "fg_metal_import": "导入并开启",

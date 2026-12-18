@@ -32,16 +32,19 @@ function checkVideoRoute() {
 }
 
 async function check(platform, arch, scenario = 'auto') {
-  const enabled = ['auto', 'opt-in', 'failed', 'exit', 'no-xid', 'spawn-error', 'high-refresh'].includes(scenario)
+  const manual = { 'manual-3x': 3, 'manual-4x': 4 }[scenario]
+  const enabled = !!manual || ['auto', 'opt-in', 'failed', 'exit', 'no-xid', 'spawn-error', 'high-refresh', 'auto-fps', '60fps'].includes(scenario)
   const api = {}
   const native = []
   const noop = () => {}
+  // The automatic FPS probe initializes WebGL before any video frames arrive.
+  const gl = new Proxy({}, { get: () => () => true })
   const input = []
   let worker, launches = 0
   const mock = {
     contextBridge: { exposeInMainWorld: (name, value) => { api[name] = value } },
     ipcRenderer: { invoke: async () => ({path: 'test.dll', status: 'ready',
-      refreshHz: scenario === 'high-refresh' ? 120 : 60, xid: scenario === 'no-xid' ? undefined : 123}) },
+      refreshHz: scenario === 'high-refresh' || scenario === 'failed' ? 119.93 : 60, xid: scenario === 'no-xid' ? undefined : 123}) },
   }
   const context = {
     module: {exports: {}}, exports: {}, console, __dirname, performance, Buffer, Uint8Array, setInterval, clearInterval,
@@ -72,7 +75,7 @@ async function check(platform, arch, scenario = 'auto') {
     },
     window: { addEventListener: noop, removeEventListener: noop },
     document: { documentElement: { dataset: {} }, body: {appendChild: noop}, querySelector: () => null, createElement: () => ({
-      dataset: {}, getContext: () => ({}), addEventListener: noop, remove: noop,
+      dataset: {}, getContext: type => type === 'webgl2' ? gl : {}, addEventListener: noop, remove: noop,
     }) },
     requestAnimationFrame: () => 1, cancelAnimationFrame: noop,
   }
@@ -95,15 +98,18 @@ async function check(platform, arch, scenario = 'auto') {
     const unit = new Uint8Array([0, 0, 1, 0x65])
     video.prepareVideo()
     const statuses = []
-    const lsfgFactor = scenario === 'auto' || scenario === 'high-refresh' ? 0 : 2
+    const lsfgFactor = manual || (['auto', 'high-refresh', 'failed'].includes(scenario) ? 0 : 2)
+    const fps = scenario === 'auto-fps' ? 0 : scenario === '60fps' ? 60 : 30
     // The first keyframe may arrive before the connected event starts the worker.
     if (scenario === 'auto') assert.equal(video.compressedVideo(unit, 2, true), true)
-    await video.start({mode:'lsfg', fps:30, lsfgFactor, fsr:false, sharpness:2}, s=>statuses.push(s))
+    await video.start({mode:'lsfg', fps, lsfgFactor, fsr:false, sharpness:2}, s=>statuses.push(s))
     try {
-      if (scenario === 'no-xid' || scenario === 'spawn-error' || scenario === 'high-refresh') {
+      if (scenario === 'no-xid' || scenario === 'spawn-error' || manual || fps !== 30) {
+        assert.equal(launches, 0)
         assert.equal(video.compressedVideo(unit, 1, true), null)
         return
       }
+      assert.equal(launches, 1)
       if (scenario !== 'auto') {
         assert.equal(video.compressedVideo(unit, 1, false), false)
         assert.equal(video.compressedVideo(unit, 2, true), true)
@@ -145,7 +151,7 @@ async function check(platform, arch, scenario = 'auto') {
 
 ;(async () => {
   checkVideoRoute()
-  for (const scenario of ['auto','opt-in','off','missing','headless','no-gpu','denied','no-xid','failed','exit','spawn-error','high-refresh']) {
+  for (const scenario of ['auto','opt-in','off','missing','headless','no-gpu','denied','no-xid','failed','exit','spawn-error','high-refresh','manual-3x','manual-4x','auto-fps','60fps']) {
     await check('linux','x64',scenario)
   }
   await check('win32','x64')

@@ -81,9 +81,10 @@ export async function startFrameGeneration(options: Options, report: (status: St
         return
     }
     const runtime = info.path
-    const hz = info.refreshHz || 60
-    let factor = metal || vulkan ? lsfgMultiplier(options.lsfgFactor, fps, hz) : 2
-    if (!retry && directPath && info.xid && hasVideoTap() && options.fps === 30 && factor === 2 && !fsr) {
+    // Give the 2× presenter first refusal on Auto, even on 90/120 Hz panels.
+    // Resolve the display-based multiplier only if Chromium handles decoding.
+    const directFactor = options.lsfgFactor === 0 || options.lsfgFactor === 2
+    if (!retry && directPath && info.xid && hasVideoTap() && options.fps === 30 && directFactor && !fsr) {
         try {
             stopSession = directVideo(binaryPath('build/linux/lsfg-dmabuf'), runtime, info.xid, () => {
                 state.frameGeneration = 'active'
@@ -95,6 +96,8 @@ export async function startFrameGeneration(options: Options, report: (status: St
         } catch { /* Spawn can also fail synchronously. Keep the ordinary worker. */ }
     }
     if (linux) releaseVideo()
+    const hz = info.refreshHz || 60
+    let factor = metal || vulkan ? lsfgMultiplier(options.lsfgFactor, fps, hz) : 2
     canvas.id = 'video-effects'
     const context = fsr ? null : canvas.getContext('2d', { alpha: false })
     let probe: ReturnType<typeof createCadenceProbe>
