@@ -81,6 +81,8 @@ Windows x64 本地开发需要 Visual Studio C++ 构建工具、Windows SDK 和 
 ### 手动安装
 手动安装请参阅 [XStreaming Steam Deck 指南](./wiki/steam-deck/README.zh_CN.md)
 
+如果串流每隔几分钟就短暂停顿，可参阅 [Linux 掌机和桌面端 Wi-Fi 周期性卡顿排查](./wiki/linux-wifi/README.zh_CN.md)。
+
 ## 本地开发
 
 ### 环境要求
