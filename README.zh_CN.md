@@ -23,6 +23,8 @@ XStreaming 是一款开源的 Xbox/云游戏串流移动端客户端，借鉴了
 - 跨平台，支持 Windows、macOS、Linux
 - 串流 Xbox One、Xbox Series X|S 的音视频
 - 支持 1080P 分辨率
+- AMD FidelityFX super resolution v1 [FSR 1]
+- 基于lsfg的帧生成，实现30fps -> 60fps, 60fps -> 120fps
 - 支持外接、蓝牙手柄，支持手柄振动
 - 支持手柄按键映射
 - 免代理云游戏
@@ -151,6 +153,36 @@ XStreaming 的发展离不开这些 Hacker 们，他们贡献了大量能力，�
             <img src="https://avatars.githubusercontent.com/u/160148781?v=4" width="90;" alt="xAbdoAT"/>
             <br />
             <sub><b>xAbdoAT</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/AreChen">
+            <img src="https://avatars.githubusercontent.com/u/20765464?v=4" width="90;" alt="AreChen"/>
+            <br />
+            <sub><b>AreChen</b></sub>
+        </a>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+        <a href="https://github.com/ofri-peretz">
+            <img src="https://avatars.githubusercontent.com/u/22051969?v=4" width="90;" alt="Ofri Peretz"/>
+            <br />
+            <sub><b>Ofri Peretz</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/493505110">
+            <img src="https://avatars.githubusercontent.com/u/29498336?v=4" width="90;" alt="zhou2008"/>
+            <br />
+            <sub><b>zhou2008</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/ivanant">
+            <img src="https://avatars.githubusercontent.com/u/2087057?v=4" width="90;" alt="ivanant"/>
+            <br />
+            <sub><b>Ivan Lam</b></sub>
         </a>
     </td>
   </tr>

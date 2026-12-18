@@ -25,6 +25,8 @@ If you are looking for an Android Xbox streaming application, you can use [XStre
 - Cross platform, support Windows/macOS/Linux
 - Stream video and audio from Xbox One and Xbox Series X|S
 - Support for 1080P resolution
+- AMD FidelityFX super resolution v1 [FSR 1]
+- LSFG-based frame generation, enabling a 30fps -> 60fps and 60fps -> 120fps
 - Support for OTG/bluetooth gamepad controls
 - Support gamepad vibration
 - Supports rumble on xCloud without any proxy in some regions.
@@ -145,6 +147,36 @@ XStreaming-desktop's development can not be without these Hackers. They contribu
             <img src="https://avatars.githubusercontent.com/u/160148781?v=4" width="90;" alt="xAbdoAT"/>
             <br />
             <sub><b>xAbdoAT</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/AreChen">
+            <img src="https://avatars.githubusercontent.com/u/20765464?v=4" width="90;" alt="AreChen"/>
+            <br />
+            <sub><b>AreChen</b></sub>
+        </a>
+    </td>
+  </tr>
+  <tr>
+    <td align="center">
+        <a href="https://github.com/ofri-peretz">
+            <img src="https://avatars.githubusercontent.com/u/22051969?v=4" width="90;" alt="Ofri Peretz"/>
+            <br />
+            <sub><b>Ofri Peretz</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/493505110">
+            <img src="https://avatars.githubusercontent.com/u/29498336?v=4" width="90;" alt="zhou2008"/>
+            <br />
+            <sub><b>zhou2008</b></sub>
+        </a>
+    </td>
+    <td align="center">
+        <a href="https://github.com/ivanant">
+            <img src="https://avatars.githubusercontent.com/u/2087057?v=4" width="90;" alt="ivanant"/>
+            <br />
+            <sub><b>Ivan Lam</b></sub>
         </a>
     </td>
   </tr>
