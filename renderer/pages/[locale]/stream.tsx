@@ -700,7 +700,7 @@ function Stream() {
     if (xPlayer !== undefined) {
       const tap = window.videoEffects?.compressedVideo;
       const direct = tap && !settings.force_software_decode && settings.frame_generation === "lsfg" && !settings.fsr && !settings.video_format &&
-        Number(settings.frame_generation_fps) === 30 && [0, 2].includes(Number(settings.metal_factor)) &&
+        Number(settings.frame_generation_fps) === 30 && [0, 2, 3, 4].includes(Number(settings.metal_factor)) &&
         "createEncodedStreams" in RTCRtpReceiver.prototype && "createEncodedStreams" in RTCRtpSender.prototype;
       if (direct) xPlayer._webrtcConfiguration.encodedInsertableStreams = true;
       const server_url: any = router.query.server_url;
@@ -1201,7 +1201,7 @@ function Stream() {
       fsr: settings.fsr, sharpness: getSharpness(),
     }, (status) => {
       const engine = generator.label;
-      const files = mode === 'lsfg' ? 'Lossless.dll' : 'libxess_fg.dll + libxell.dll';
+      const files = mode === 'lsfg' ? (window.videoEffects.metal ? 'Lossless.dll' : 'Lossless.dll / lsfg-vk.dll') : 'libxess_fg.dll + libxell.dll';
       addToast({
         title: t(`fg_${status}`, { engine, files }),
         color: status === "active" ? "success" : "warning",

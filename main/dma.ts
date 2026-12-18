@@ -61,15 +61,15 @@ export function compressedVideo(data: Uint8Array, timestamp: number, key: boolea
     return true
 }
 
-export function directVideo(path: string, dll: string, xid: number, active: () => void, fallback: () => void) {
-    let stop = startPresenter(path, dll, xid, active, wasPresenting => {
+export function directVideo(path: string, dll: string, xid: number, factor: number, active: () => void, fallback: () => void) {
+    let stop = startPresenter(path, dll, xid, factor, active, wasPresenting => {
         // One restart on the existing connection, only for a proven device.
         // Re-arm synchronously so the tap waits for a new IDR instead of
         // permanently switching to Chromium between the two processes.
         if (wasPresenting) {
             prepareVideo()
             try {
-                stop = startPresenter(path, dll, xid, () => {}, fallback)
+                stop = startPresenter(path, dll, xid, factor, () => {}, fallback)
                 return
             } catch { releaseVideo() }
         }
@@ -78,8 +78,8 @@ export function directVideo(path: string, dll: string, xid: number, active: () =
     return () => stop()
 }
 
-function startPresenter(path: string, dll: string, xid: number, active: () => void, fallback: (ready: boolean) => void) {
-    const worker = spawn(path, [dll, String(xid)], { stdio: ['pipe', 'pipe', 'pipe'] })
+function startPresenter(path: string, dll: string, xid: number, factor: number, active: () => void, fallback: (ready: boolean) => void) {
+    const worker = spawn(path, [dll, String(xid), String(factor)], { stdio: ['pipe', 'pipe', 'pipe'] })
     const marker = document.createElement('span')
     marker.hidden = true
     marker.id = 'video-effects'
@@ -123,7 +123,7 @@ function startPresenter(path: string, dll: string, xid: number, active: () => vo
             if (!ready || ![s.input, s.output, s.display].every(Number.isFinite)) return
             last = performance.now()
             marker.dataset.rates = JSON.stringify({
-                engine: 'VA-API · Vulkan 2×', input: Math.round(s.input), output: Math.round(s.output),
+                engine: `VA-API · Vulkan${/lsfg-vk\.dll$/i.test(dll) ? ' 2.0' : ''} ${factor}×`, input: Math.round(s.input), output: Math.round(s.output),
                 display: Math.round(s.display), direct: { ...s, arrivalMax: Math.round(arrivalMax * 100) / 100 },
             })
             arrivalMax = 0
@@ -143,8 +143,17 @@ function startPresenter(path: string, dll: string, xid: number, active: () => vo
         const menu = document.querySelector('#actionBar')?.getBoundingClientRect()
         const css = (value: number) => Math.min(65535, Math.ceil(value * window.devicePixelRatio))
         const mask = panel ? ((css(panel.right) << 16) | css(panel.bottom)) >>> 0 : 0
-        const controls = document.querySelector('[role="dialog"]') ? 0xffffffff :
-            menu ? ((css(menu.width) << 16) | css(menu.bottom)) >>> 0 : 0
+        // Chromium only decodes keyframes during direct playback. Keep the
+        // presenter mapped behind the drawer and cut out its right-hand strip.
+        const dialog = document.querySelector('[role="dialog"]')
+        const drawer = dialog?.querySelector('[data-stream-menu="right"]')
+        let controls = menu ? ((css(menu.width) << 16) | css(menu.bottom)) >>> 0 : 0
+        if (drawer) {
+            const width = Math.max(0, window.innerWidth - dialog.getBoundingClientRect().left)
+            controls = ((css(width) << 16) | css(window.innerHeight)) >>> 0
+        } else if (dialog) {
+            controls = 0xffffffff
+        }
         // Batch the header and the isolated world's existing Uint8Array.
         // Do not concatenate another copy of every H.264 access unit.
         const header = Buffer.allocUnsafe(16)

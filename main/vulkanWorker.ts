@@ -27,6 +27,8 @@ export function vulkanWorker(binary: string, dll: string) {
     let slot = -1
     let pipesOnly = false
     const request = Buffer.from([1])
+    const rebase = Buffer.from([2])
+    const modern = /(?:^|[\\/])lsfg-vk\.dll$/i.test(dll)
     let config = '', produced = 0
     let receive: ((data: Buffer) => void) | undefined
     let rejectFrame: ((reason: Error) => void) | undefined
@@ -55,6 +57,7 @@ export function vulkanWorker(binary: string, dll: string) {
             config = key
             if (!pipesOnly) slot = sharedSlot(source.byteLength * frames.length)
             const args = [dll, String(width), String(height), String(frames.length)]
+            if (modern && slot < 0) args.push('--framed')
             const proc = child = slot < 0 ? spawn(binary, args) :
                 spawn(binary, [...args, '--shm'], { stdio: ['pipe', 'pipe', 'pipe', slot] }) as ChildProcessWithoutNullStreams
             const failed = () => { if (child === proc) close('exited') }
@@ -102,12 +105,15 @@ export function vulkanWorker(binary: string, dll: string) {
                 produced += reset ? 1 : 1 + count
                 resolve(!reset && count > 0)
             }
-            if (slot < 0) child.stdin.write(new Uint8Array(source))
-            else {
+            const command = modern && reset ? rebase : request
+            if (slot < 0) {
+                if (modern) child.stdin.write(command)
+                child.stdin.write(new Uint8Array(source))
+            } else {
                 try {
                     if (writeSync(slot, new Uint8Array(source), 0, source.byteLength, 0) !== source.byteLength)
                         return transferFailed()
-                    child.stdin.write(request)
+                    child.stdin.write(command)
                 } catch { transferFailed() }
             }
         })

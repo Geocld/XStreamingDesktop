@@ -271,7 +271,8 @@ app.whenReady().then(async () => {
     console.log('Composited light/dark pixels', white, black)
     assert.ok(white > 160 && black < 80)
     if (process.env.EXPECT_FAILURE) {
-      assert.deepEqual(result.statuses, ['active', 'failed'])
+      const modern = /lsfg-vk\.dll$/i.test(process.env.XSTREAMING_LSFG_DLL || '')
+      assert.deepEqual(result.statuses, ['active', modern ? 'vulkan_failed' : 'failed'])
       assert.ok(result.playing && result.outputHeight === undefined && result.stopped)
       continue
     }

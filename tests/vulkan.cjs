@@ -20,10 +20,16 @@ async function test() {
     assert.equal(await lsfgRuntime(dir, invalid, true), 'invalid')
     await assert.rejects(run(vulkanWorker(binary, invalid), new ArrayBuffer(src.byteLength)), /worker exited/)
     console.log('Rejected invalid DLL and handled worker exit')
+    const unknown = join(tmp, 'lsfg-vk.dll')
+    fs.writeFileSync(unknown, Buffer.alloc(2143232))
+    assert.equal(await lsfgRuntime(dir, unknown, true), 'invalid')
+    assert.equal(await lsfgRuntime(dir, unknown, false), 'invalid')
+    assert.equal(await importLsfg(dir, tmp, unknown, true), undefined)
+    await assert.rejects(run(vulkanWorker(binary, unknown), new ArrayBuffer(src.byteLength)), /worker exited/)
     const dll = process.env.XSTREAMING_LSFG_DLL
     if (!dll) return
     const saved = await importLsfg(dir, tmp, dll, true)
-    assert.equal(saved, join(tmp, 'lsfg', 'Lossless.dll'))
+    assert.equal(saved, join(tmp, 'lsfg', /lsfg-vk\.dll$/i.test(dll) ? 'lsfg-vk.dll' : 'Lossless.dll'))
     assert.equal(await importLsfg(dir, tmp, invalid, true), undefined)
     assert.deepEqual(fs.readFileSync(saved), fs.readFileSync(dll))
     const worker = vulkanWorker(binary, saved)
@@ -51,7 +57,11 @@ async function test() {
         assert.equal(worker.produced() - before, 1 + 4 * factor)
         console.log('Verified ordered motion and output count at', factor + '×')
       }
-      assert.equal(await run(worker, new ArrayBuffer(src.byteLength), true), false)
+      const dst = new ArrayBuffer(src.byteLength)
+      assert.equal(await run(worker, dst), false) // factor change
+      assert.equal(await run(worker, dst), true)
+      assert.equal(await run(worker, dst, true), false)
+      assert.equal(await run(worker, dst), true)
     } finally {
       worker()
     }

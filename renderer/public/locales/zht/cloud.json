@@ -9,6 +9,7 @@
   "fg_display": "實際繪製",
   "fg_active": "{{engine}} 幀生成已啟動",
   "fg_missing": "找不到 {{files}}，已使用原始畫面",
+  "fg_vulkan_failed": "lsfg-vk.dll 僅支援 Vulkan。請檢查檔案版本和顯示卡驅動程式，已恢復原始畫面。",
   "fg_failed": "{{engine}} 無法使用，已恢復原始畫面",
   "Loading...": "加載中...",
   "Xcloud": "雲遊戲",

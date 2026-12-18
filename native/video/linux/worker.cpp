@@ -2,7 +2,7 @@
 // inherited tmpfs file or use framed pipes. Return earliest phase first.
 #include <volk.h>
 #include "core/instance.hpp"
-#include "v3_1/context.hpp"
+#include "vulkan_dll.hpp"
 #include "extract/extract.hpp"
 #include <cstdio>
 #include <cstdlib>
@@ -17,7 +17,7 @@
 
 using namespace LSFG;
 #ifdef XS_DMABUF
-void directStream(Vulkan&, VkInstance, uint32_t parent);
+void directStream(Vulkan&, VkInstance, uint32_t parent, const XS::Kernels*);
 #endif
 
 static void sync(VkCommandBuffer cmd, VkPipelineStageFlags src, VkPipelineStageFlags dst,
@@ -26,9 +26,9 @@ static void sync(VkCommandBuffer cmd, VkPipelineStageFlags src, VkPipelineStageF
     vkCmdPipelineBarrier(cmd, src, dst, 0, 1, &barrier, 0, nullptr, 0, nullptr);
 }
 
-static void stream(Vulkan& vk, VkExtent2D size, auto readFrame, auto writeFrames, unsigned readbackMask) {
+static void stream(Vulkan& vk, VkExtent2D size, const XS::Kernels* kernels, auto readFrame, auto writeFrames, unsigned readbackMask) {
     const auto& device = vk.device;
-    LSFG_3_1::Context ctx(vk, -1, -1, {}, size, VK_FORMAT_R8G8B8A8_UNORM);
+    XS::Frames ctx(vk, size, kernels);
     const size_t bytes = size.width * size.height * 4;
     const size_t count = vk.generationCount;
     Core::Buffer staging(device, std::vector<uint8_t>(bytes * count).data(), bytes * count,
@@ -40,7 +40,7 @@ static void stream(Vulkan& vk, VkExtent2D size, auto readFrame, auto writeFrames
     region.imageSubresource = {VK_IMAGE_ASPECT_COLOR_BIT, 0, 0, 1};
     region.imageExtent = {size.width, size.height, 1};
     bool warm = false;
-    while (readFrame(data, bytes)) {
+    while (int state = readFrame(data, bytes)) {
         Core::CommandBuffer upload(device, vk.commandPool);
         upload.begin();
         auto& input = ctx.input();
@@ -58,15 +58,17 @@ static void stream(Vulkan& vk, VkExtent2D size, auto readFrame, auto writeFrames
         vkCmdCopyBufferToImage(upload.handle(), staging.handle(), input.handle(), input.getLayout(), 1, &region);
         sync(upload.handle(), VK_PIPELINE_STAGE_TRANSFER_BIT, VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT,
              VK_ACCESS_TRANSFER_WRITE_BIT, VK_ACCESS_SHADER_READ_BIT);
+        const bool pair = warm && state != 2;
+        ctx.record(upload.handle(), pair);
         upload.end();
         upload.submit(device.getComputeQueue(), std::nullopt);
-        ctx.present(vk, -1, {});
+        ctx.submitClassic(vk);
 
         Core::CommandBuffer download(device, vk.commandPool);
         download.begin();
         sync(download.handle(), VK_PIPELINE_STAGE_COMPUTE_SHADER_BIT, VK_PIPELINE_STAGE_TRANSFER_BIT,
              VK_ACCESS_SHADER_WRITE_BIT, VK_ACCESS_TRANSFER_READ_BIT);
-        for (size_t i = 0; i < count; ++i) {
+        for (size_t i = 0; pair && i < count; ++i) {
             if (!(readbackMask & (1u << i))) continue;
             region.bufferOffset = bytes * i;
             auto& image = ctx.output(i);
@@ -78,7 +80,7 @@ static void stream(Vulkan& vk, VkExtent2D size, auto readFrame, auto writeFrames
         Core::Fence done(device);
         download.submit(device.getComputeQueue(), done);
         if (!done.wait(device)) throw std::runtime_error("Vulkan timeout");
-        if (!writeFrames(data, bytes, warm ? count : 0)) break;
+        if (!writeFrames(data, bytes, pair ? count : 0)) break;
         warm = true;
     }
     vkUnmapMemory(device.handle(), staging.allocation());
@@ -86,10 +88,13 @@ static void stream(Vulkan& vk, VkExtent2D size, auto readFrame, auto writeFrames
 
 static void run(unsigned width, unsigned height, unsigned count, auto readFrame, auto writeFrames,
                 char* adapter = nullptr, unsigned readbackMask = ~0u) {
-    Extract::extractShaders();
     Core::Instance instance;
     // The pinned backend uses this sentinel to select the first device.
-    Vulkan vk{.device{instance, 0x1463ABAC, false}};
+    const bool modern = XS::isVulkanDll();
+    Vulkan vk{.device{instance, 0x1463ABAC, std::getenv("XS_LSFG_FP32") != nullptr,
+                      modern ? XS::supportsVulkanDll : nullptr}};
+    std::optional<XS::Kernels> kernels;
+    if (modern) kernels.emplace(XS::readKernels(vk.device.getFP16Support()));
     if (adapter) {
         VkPhysicalDeviceProperties props{};
         vkGetPhysicalDeviceProperties(vk.device.getPhysicalDevice(), &props);
@@ -101,7 +106,10 @@ static void run(unsigned width, unsigned height, unsigned count, auto readFrame,
             code[2] != 35 || code[3] != 7) throw std::runtime_error("Invalid SPIR-V resource");
         return code;
     };
-    shader("generate", vk.device.getFP16Support());
+    if (!kernels) {
+        Extract::extractShaders();
+        shader("generate", vk.device.getFP16Support());
+    }
     if (!count) return; // import check
     vk.generationCount = count;
     vk.flowScale = 1;
@@ -113,13 +121,15 @@ static void run(unsigned width, unsigned height, unsigned count, auto readFrame,
     }
 #endif
     vk.commandPool = Core::CommandPool(vk.device);
-    vk.descriptorPool = Core::DescriptorPool(vk.device);
-    vk.resources = Pool::ResourcePool(false, vk.flowScale);
-    vk.shaders = Pool::ShaderPool(shader, vk.device.getFP16Support());
+    if (!kernels) {
+        vk.descriptorPool = Core::DescriptorPool(vk.device);
+        vk.resources = Pool::ResourcePool(false, vk.flowScale);
+        vk.shaders = Pool::ShaderPool(shader, vk.device.getFP16Support());
+    }
 #ifdef XS_DMABUF
-    directStream(vk, instance.handle(), width);
+    directStream(vk, instance.handle(), width, kernels ? &*kernels : nullptr);
 #else
-    stream(vk, {width, height}, readFrame, writeFrames, readbackMask);
+    stream(vk, {width, height}, kernels ? &*kernels : nullptr, readFrame, writeFrames, readbackMask);
 #endif
 }
 
@@ -144,9 +154,9 @@ int wmain(int argc, wchar_t** argv) {
         HANDLE handles[] = {channel.process, channel.request};
         run(size.w, size.h, f.vulkanOutputs, [&](void* data, size_t bytes) {
             if (WaitForMultipleObjects(2, handles, FALSE, INFINITE) != WAIT_OBJECT_0 + 1 || f.stop)
-                return false;
+                return 0;
             memcpy(data, f.input, bytes);
-            return true;
+            return f.reset ? 2 : 1;
         }, [&](const void* data, size_t bytes, size_t count) {
             if (f.reset) count = 0;
             for (size_t i = 0; i < count; ++i) {
@@ -169,23 +179,30 @@ int wmain(int argc, wchar_t** argv) {
 #else
 int main(int argc, char** argv) try {
 #ifdef XS_DMABUF
-    if (argc != 3 || setenv("LSFG_DLL", argv[1], 1)) return 2;
-    run(std::stoul(argv[2]), 0, 1, nullptr, nullptr);
+    if ((argc != 3 && argc != 4) || setenv("LSFG_DLL", argv[1], 1)) return 2;
+    const auto factor = argc == 4 ? std::string_view(argv[3]) : "2";
+    if (factor != "2" && factor != "3" && factor != "4") return 2;
+    run(std::stoul(argv[2]), 0, factor.front() - '1', nullptr, nullptr);
 #else
     const bool shared = argc == 6 && std::string_view(argv[5]) == "--shm";
-    if (argc != 2 && argc != 5 && !shared) return 2;
+    const bool framed = argc == 6 && std::string_view(argv[5]) == "--framed";
+    if (argc != 2 && argc != 5 && !shared && !framed) return 2;
     const auto length = std::filesystem::file_size(argv[1]);
     if (!length || length > 64 * 1024 * 1024 || setenv("LSFG_DLL", argv[1], 1)) return 2;
     unsigned width = 0, height = 0, count = 0;
-    if (argc == 5 || shared) {
+    if (argc == 5 || shared || framed) {
         width = std::stoul(argv[2]);
         height = std::stoul(argv[3]);
         count = std::stoul(argv[4]);
         if (width < 128 || height < 128 || width > 4096 || height > 4096 || !count || count > 3) return 2;
     }
-    run(width, height, count, [shared](void* data, size_t bytes) {
-        if (shared) return std::getchar() == 1 && pread(3, data, bytes, 0) == ssize_t(bytes);
-        return std::fread(data, 1, bytes, stdin) == bytes;
+    run(width, height, count, [shared, framed](void* data, size_t bytes) {
+        // 1 advances normally, 2 advances history without generating across a gap.
+        const int state = shared || framed ? std::getchar() : 1;
+        if (state != 1 && state != 2) return 0;
+        const bool ok = shared ? pread(3, data, bytes, 0) == ssize_t(bytes) :
+                                 std::fread(data, 1, bytes, stdin) == bytes;
+        return ok ? state : 0;
     }, [shared](const void* data, size_t bytes, size_t n) {
         if (shared) {
             if (n && pwrite(3, data, bytes * n, 0) != ssize_t(bytes * n)) return false;

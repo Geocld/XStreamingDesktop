@@ -9,6 +9,7 @@
   "fg_display": "FPS desenhado",
   "fg_active": "Geração de quadros {{engine}} ativada",
   "fg_missing": "Arquivo ausente ({{files}}). Exibindo vídeo original.",
+  "fg_vulkan_failed": "lsfg-vk.dll requer Vulkan. Confira a versão do arquivo e o driver da GPU. Vídeo original restaurado.",
   "fg_failed": "{{engine}} indisponível. Vídeo original restaurado.",
   "Xcloud": "Xcloud",
   "Start game": "Iniciar o jogo",

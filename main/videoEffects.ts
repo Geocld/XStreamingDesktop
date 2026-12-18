@@ -34,7 +34,7 @@ interface Generator {
 }
 
 type Frame = { pixels: ArrayBuffer, width: number, height: number }
-type Status = 'active' | 'missing' | 'failed'
+type Status = 'active' | 'missing' | 'failed' | 'vulkan_failed'
 type Options = { mode: string, fps: number, lsfgFactor?: number, lsfgBackend?: string, fsr: boolean, sharpness: number }
 let stopSession: (() => void) | undefined
 let sharpness = 2
@@ -74,19 +74,29 @@ export async function startFrameGeneration(options: Options, report: (status: St
     setSharpness(options.sharpness)
     const info = await videoRuntime('check', generator.engine).catch(() => undefined)
     if (session !== generation) return
+    const modern = mode === 'lsfg' && /(?:^|[\\/])lsfg-vk\.dll$/i.test(info?.path || '')
+    const failure = modern ? 'vulkan_failed' : 'failed'
     if (info?.status !== 'ready') {
         if (linux) releaseVideo()
         state.frameGeneration = 'fallback'
-        report(info?.status === 'missing' ? 'missing' : 'failed')
+        report(info?.status === 'missing' ? 'missing' : failure)
         return
     }
     const runtime = info.path
-    // Give the 2× presenter first refusal on Auto, even on 90/120 Hz panels.
-    // Resolve the display-based multiplier only if Chromium handles decoding.
-    const directFactor = options.lsfgFactor === 0 || options.lsfgFactor === 2
-    if (!retry && directPath && info.xid && hasVideoTap() && options.fps === 30 && directFactor && !fsr) {
+    if (modern && windowsLsfg) {
+        if (!hasVulkanWorker()) {
+            state.frameGeneration = 'fallback'
+            report(failure)
+            return
+        }
+        vulkan = true
+    }
+    // Keep Auto conservative on handhelds. Higher factors are opt-in.
+    const directFactor = options.lsfgFactor === 0 ? 2 : options.lsfgFactor
+    if (!retry && directPath && info.xid && hasVideoTap() && options.fps === 30 &&
+        (directFactor === 2 || directFactor === 3 || directFactor === 4) && !fsr) {
         try {
-            stopSession = directVideo(binaryPath('build/linux/lsfg-dmabuf'), runtime, info.xid, () => {
+            stopSession = directVideo(binaryPath('build/linux/lsfg-dmabuf'), runtime, info.xid, directFactor, () => {
                 state.frameGeneration = 'active'
                 report('active')
             }, () => {
@@ -160,12 +170,12 @@ export async function startFrameGeneration(options: Options, report: (status: St
         ipcRenderer.send('video-effects-error', mode, String(error).slice(0, 160))
         stop()
         state.frameGeneration = 'fallback'
-        report('failed')
+        report(failure)
     }
 
     function recover(reason: string, inputPaused: boolean) {
         const now = performance.now()
-        if (windowsLsfg && vulkan && !inputPaused && options.lsfgBackend !== 'vulkan' &&
+        if (!modern && windowsLsfg && vulkan && !inputPaused && options.lsfgBackend !== 'vulkan' &&
             (!announced || now - lastRestart < 15000)) {
             // Stay on D3D11 for the rest of this stream. Avoid repeatedly
             // spawning a Vulkan worker on an unsupported driver.
@@ -394,7 +404,7 @@ export async function startFrameGeneration(options: Options, report: (status: St
         if (total >= baseline) {
             const rate = (count: number) => Math.round(count * 1000 / elapsed)
             canvas.dataset.rates = JSON.stringify({
-                engine: xe ? generator.label : `LSFG 3.1 · ${metal ? 'Metal' : vulkan ? 'Vulkan' : 'D3D11'} ${factor}×`,
+                engine: xe ? generator.label : `LSFG 3.1 · ${metal ? 'Metal' : modern ? 'Vulkan 2.0' : vulkan ? 'Vulkan' : 'D3D11'} ${factor}×`,
                 input: rate(accepted), output: rate(total - baseline), display: rate(displayed),
                 detected: auto ? probe.detected : undefined,
             })

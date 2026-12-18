@@ -10,7 +10,7 @@
 #include <gst/va/gstvadisplay.h>
 #include <va/va_drmcommon.h>
 #include <drm_fourcc.h>
-#include "v3_1/context.hpp"
+#include "vulkan_dll.hpp"
 #include "nv12.h"
 #include <algorithm>
 #include <atomic>
@@ -304,7 +304,7 @@ struct Presenter {
         cb.begin();
         auto cmd=cb.handle();
         barrier(cmd,src.handle(),src.getLayout(),VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
-                VK_ACCESS_SHADER_WRITE_BIT|VK_ACCESS_SHADER_READ_BIT,VK_ACCESS_TRANSFER_READ_BIT);
+                VK_ACCESS_MEMORY_WRITE_BIT|VK_ACCESS_MEMORY_READ_BIT,VK_ACCESS_TRANSFER_READ_BIT);
         barrier(cmd,images[i],VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,0,VK_ACCESS_TRANSFER_WRITE_BIT);
         VkImageBlit region{};
         region.srcSubresource=region.dstSubresource={VK_IMAGE_ASPECT_COLOR_BIT,0,0,1};
@@ -313,7 +313,7 @@ struct Presenter {
         vkCmdBlitImage(cmd,src.handle(),VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,images[i],
                        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&region,VK_FILTER_LINEAR);
         barrier(cmd,src.handle(),VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,src.getLayout(),
-                VK_ACCESS_TRANSFER_READ_BIT,VK_ACCESS_SHADER_READ_BIT|VK_ACCESS_SHADER_WRITE_BIT);
+                VK_ACCESS_TRANSFER_READ_BIT,VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT);
         barrier(cmd,images[i],VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
                 VK_ACCESS_TRANSFER_WRITE_BIT,0);
         cb.end();
@@ -482,16 +482,18 @@ struct Stats {
 };
 } // namespace
 
-void directStream(Vulkan& vk,VkInstance instance,uint32_t parent) {
+void directStream(Vulkan& vk,VkInstance instance,uint32_t parent,const XS::Kernels* kernels) {
     Feed feed;
     std::jthread reader([&](std::stop_token stop){feed.push(stop);});
     Presenter screen(instance,vk,parent);
     Convert convert(vk.device.handle());
-    std::unique_ptr<LSFG_3_1::Context> ctx;
+    std::unique_ptr<XS::Frames> ctx;
     VkExtent2D size{};
     uint64_t last=0;
     bool warm=false,visible=false,confirmed=false;
     auto due=Clock::now();
+    const auto intermediates=static_cast<unsigned>(vk.generationCount);
+    const auto interval=std::chrono::nanoseconds(1'000'000'000 / (sampleFps * (intermediates+1)));
     Stats stats;
     uint32_t sequence=0,dropped=0;
     while (true) {
@@ -518,13 +520,24 @@ void directStream(Vulkan& vk,VkInstance instance,uint32_t parent) {
         const uint64_t pts=GST_BUFFER_PTS(buffer);
         GstVideoInfo info{};
         require(gst_video_info_from_caps(&info,gst_sample_get_caps(sample)),"video caps");
+        if(ctx && (unsigned(info.width)!=size.width || unsigned(info.height)!=size.height)) {
+            // The Xbox can renegotiate during startup before the first pair.
+            // Modern frames own their descriptors and surfaces and all their
+            // submissions have completed. Never interpolate across a resize.
+            // The classic pool is device-scoped, so retain its restart path.
+            require(kernels != nullptr,"resolution changed");
+            std::fprintf(stderr,"VA resize %ux%u -> %dx%d\n",size.width,size.height,info.width,info.height);
+            ctx.reset();
+            warm=false;
+            stats.last=0;
+            due=Clock::now();
+        }
         if(!ctx) {
             require(info.width>=128 && info.width<=4096 && info.height>=128 && info.height<=4096,"dimensions");
             size={uint32_t(info.width),uint32_t(info.height)};
-            ctx=std::make_unique<LSFG_3_1::Context>(vk,-1,-1,std::vector<int>{},size,VK_FORMAT_R8G8B8A8_UNORM);
+            ctx=std::make_unique<XS::Frames>(vk,size,kernels);
             std::fprintf(stderr,"VA NV12 %ux%u -> DMA-BUF -> Vulkan\n",size.width,size.height);
         }
-        require(size.width==unsigned(info.width) && size.height==unsigned(info.height),"resolution changed");
         auto menu=feed.menu.load();
         if(menu==UINT32_MAX) {
             if(visible){xcb_unmap_window(screen.x,screen.window);xcb_flush(screen.x);}
@@ -542,12 +555,22 @@ void directStream(Vulkan& vk,VkInstance instance,uint32_t parent) {
         stats.convertMax=std::max(stats.convertMax,converted-before);
         stats.convert+=converted-before;
         // Always advance LSFG history so the next pair starts at this source.
-        ctx->present(vk,-1,{});
-        check(vkQueueWaitIdle(vk.device.getComputeQueue()),"generation");
+        const bool pair=warm && continuousPair(last,pts,missed);
+        if (kernels) {
+            Core::CommandBuffer compute(vk.device,vk.commandPool);
+            compute.begin();
+            ctx->record(compute.handle(),pair);
+            compute.end();
+            Core::Fence done(vk.device);
+            compute.submit(vk.device.getComputeQueue(),done);
+            require(done.wait(vk.device),"generation timeout");
+        } else {
+            ctx->submitClassic(vk);
+            check(vkQueueWaitIdle(vk.device.getComputeQueue()),"generation");
+        }
         stats.workMax=std::max(stats.workMax,ms()-converted);
         stats.work+=ms()-converted;
         ++stats.input;
-        const bool pair=warm && continuousPair(last,pts,missed);
         if(warm && !pair) {
             ++stats.gaps;
             due=Clock::now();
@@ -559,7 +582,7 @@ void directStream(Vulkan& vk,VkInstance instance,uint32_t parent) {
             xcb_flush(screen.x);
             visible=true;
         }
-        if(pair) ++stats.generated;
+        if(pair) stats.generated+=intermediates;
         if(visible) {
             auto show=[&](Core::Image& image){
                 auto now=Clock::now();
@@ -570,12 +593,14 @@ void directStream(Vulkan& vk,VkInstance instance,uint32_t parent) {
                 screen.show(image);
                 stats.presentMax=std::max(stats.presentMax,ms()-submit);
                 stats.present();
-                due+=16666667ns;
+                due+=interval;
             };
-            if(pair) show(ctx->output(0));
+            if(pair) {
+                for(unsigned i=0;i<intermediates;++i) show(ctx->output(i));
+            }
             show(input);
             // Only take over after real VA decode, DMA import, interpolation
-            // and presentation of both phases succeeded on this device.
+            // and presentation of all phases succeeded on this device.
             if(pair && !confirmed) {
                 std::puts(R"({"presented":true})");
                 std::fflush(stdout);

@@ -113,7 +113,7 @@ export default class Application {
       if (action === 'reset') this._store.delete(entry)
       if (action === 'choose') {
         const result = await dialog.showOpenDialog(win, key === 'lsfg'
-          ? { properties: ['openFile'], filters: [{ name: 'Lossless.dll', extensions: ['dll'] }] }
+          ? { properties: ['openFile'], filters: [{ name: metal ? 'Lossless.dll' : 'Lossless.dll / lsfg-vk.dll', extensions: ['dll'] }] }
           : { properties: ['openDirectory'] })
         if (!result.canceled && result.filePaths.length) {
           const path = result.filePaths[0]

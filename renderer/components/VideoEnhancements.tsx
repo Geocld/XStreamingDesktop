@@ -9,14 +9,17 @@ import VideoRuntimes from "./VideoRuntimes";
 function LsfgControl() {
   const { t } = useTranslation("settings");
   const { settings, setSettings } = useSettings();
-  const [ready, setReady] = useState(false);
+  const [file, setFile] = useState("");
+  const ready = !!file;
+  const selectedFile = (result: { path: string, status: string }) =>
+    result.status === "ready" ? result.path.split(/[\\/]/).pop() : "";
   const [busy, setBusy] = useState(true);
   const enabled = settings.frame_generation === "lsfg";
 
   useEffect(() => {
     let active = true;
     window.videoEffects.runtime("check", "lsfg").then(result => {
-      if (active) setReady(result.status === "ready");
+      if (active) setFile(selectedFile(result));
     }).catch(() => {
       if (active) addToast({ title: t("runtime_error"), color: "warning" });
     }).finally(() => { if (active) setBusy(false); });
@@ -28,11 +31,11 @@ function LsfgControl() {
     try {
       const result = await window.videoEffects.runtime("choose", "lsfg");
       if (result.rejected) {
-        addToast({ title: t("runtime_rejected", { files: "Lossless.dll" }), color: "warning" });
+        addToast({ title: t("runtime_rejected", { files: window.videoEffects.metal ? "Lossless.dll" : "Lossless.dll / lsfg-vk.dll" }), color: "warning" });
       } else if (!ready && result.status === "ready") {
         setSettings({ ...settings, frame_generation: "lsfg" });
       }
-      setReady(result.status === "ready");
+      setFile(selectedFile(result));
     } catch {
       addToast({ title: t("runtime_error"), color: "warning" });
     } finally {
@@ -42,6 +45,7 @@ function LsfgControl() {
 
   return (
     <div className="flex items-center gap-3">
+      {ready && window.videoEffects.vulkan && <span className="text-sm">{file}</span>}
       <Button color="primary" variant={ready ? "light" : "solid"} isLoading={busy} onPress={choose}>
         {t(ready ? "fg_metal_replace" : "fg_metal_import")}
       </Button>
@@ -57,6 +61,7 @@ export default function VideoEnhancements() {
   const { t } = useTranslation("settings");
   const { settings, setSettings } = useSettings();
   const [sharpness, setSharpness] = useState(defaultSharpness);
+  const [modern, setModern] = useState(false);
   const [hasGenerators, setHasGenerators] = useState(false);
   const metal = hasGenerators && window.videoEffects.metal;
   const vulkan = hasGenerators && window.videoEffects.vulkan;
@@ -101,7 +106,7 @@ export default function VideoEnhancements() {
                   <p className="mt-1 text-sm text-default-500">{t("fg_backend_desc")}</p>
                 </div>
                 <RadioGroup orientation="horizontal" size="sm" aria-label={t("fg_backend")}
-                  value={settings.lsfg_backend || "auto"}
+                  isDisabled={modern} value={modern ? "vulkan" : settings.lsfg_backend || "auto"}
                   onValueChange={value => setSettings({ ...settings, lsfg_backend: value })}>
                   <Radio value="auto">{t("Auto")}</Radio>
                   <Radio value="vulkan">Vulkan</Radio>
@@ -109,7 +114,7 @@ export default function VideoEnhancements() {
                 </RadioGroup>
               </div>
             )}
-            {generator?.id === "lsfg" && (lsfgOnly || (windowsVulkan && settings.lsfg_backend !== "d3d11")) && (
+            {generator?.id === "lsfg" && (lsfgOnly || (windowsVulkan && (modern || settings.lsfg_backend !== "d3d11"))) && (
               <div className="flex flex-wrap items-center gap-4 border-t border-divider pt-4">
                 <div className="flex-1 basis-64">
                   <h3 className="text-sm font-medium">{t("fg_multiplier")}</h3>
@@ -171,7 +176,7 @@ export default function VideoEnhancements() {
           )}
         </CardBody>
       </Card>
-      {hasGenerators && !lsfgOnly && <VideoRuntimes />}
+      {hasGenerators && !lsfgOnly && <VideoRuntimes onVulkanDll={setModern} />}
     </div>
   );
 }
