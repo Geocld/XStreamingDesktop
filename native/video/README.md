@@ -57,7 +57,7 @@ The macOS adapter waits for Metal to finish each frame in the renderer. GPU read
 
 ## Linux Vulkan worker (experimental)
 
-Install a C++20 compiler, CMake, Make, curl, patch and Vulkan development headers (Debian/Ubuntu: `build-essential cmake curl patch libvulkan-dev`). Run `npm run build:vulkan` before development. The Linux prebuild also runs it for AppImage and deb. The offline Flatpak build skips the worker. A build without the binary hides the new controls.
+Install a C++20 compiler, CMake, Make, curl, patch and Vulkan development headers (Debian/Ubuntu: `build-essential cmake curl patch libvulkan-dev`). Run `npm run build:vulkan` before development. The Linux prebuild also runs it for AppImage and deb. A build without the binary hides the new controls.
 
 The source archive is pinned by commit and SHA-256 to [ff1a0f7](https://github.com/PancakeTAS/lsfg-vk/tree/ff1a0f72a7d6d08b84d58b7b4dc5f05c9f904f98). Only the MIT framegen 3.1 core, DLL resource reader and volk are used. The patch replaces external swapchain images with local transfer images, exposes staging memory and fixes handle cleanup in per-frame allocations. The worker performs Vulkan compute and returns the intermediate frames in order. The original frame stays in the preload. No system-wide layer is installed.
 
@@ -69,11 +69,34 @@ On a GPU with limited compute throughput, try `XS_LSFG_FLOW=75` or `XS_LSFG_FLOW
 - For headless correctness tests only, set `XS_TEST_SOFTWARE_VK=1` to allow Mesa lavapipe. Software rendering cannot verify real-time throughput. Normal builds reject CPU devices.
 - On a Vulkan 1.3 GPU, after building the preload, run `HEIGHT=720 LOOPBACK=1 AUTO=1 MOTION=1 LSFG_FACTOR=2 EXPECT_FACTOR=2 node node_modules/electron/cli.js native/video/smoke.cjs` with the same DLL environment variable. Repeat with 3 and 4 and check actual display rate separately from output rate.
 
+### Flatpak
+
+From a Linux checkout with Git, GNU tar, Flatpak, flatpak-builder, elfutils, flatpak-node-generator and a user Flathub remote, run:
+
+```sh
+bash flatpak/build_bundle_manually.sh
+flatpak install --user ./dist/flatpak/XStreamingDesktop.flatpak
+flatpak run io.github.Geocld.XStreamingDesktop
+```
+
+The script stages tracked files and their current edits. To reuse a generated dependency manifest matching `yarn.lock`, set `YARN_SOURCES` to its path. The builder fetches sources before the offline build. The manifest pins the MIT lsfg-vk archive and requires both the regular Vulkan worker and the DMA-BUF presenter, plus their license files. When updating the separate Flathub manifest, keep its release tag and commit source, update them to a release containing this code and carry over the archive source and build commands.
+
+Import your own `Lossless.dll` with the app's file picker. No host Steam directory access is required. Check the decoder **inside** the installed sandbox:
+
+```sh
+flatpak run --command=sh io.github.Geocld.XStreamingDesktop -c \
+  'gst-inspect-1.0 h264parse >/dev/null && gst-inspect-1.0 vah264dec >/dev/null'
+```
+
+This checks plugin availability only. Confirm actual presentation with the overlay described below. To compare against Chromium decoding, launch once with `flatpak run --env=XS_DMABUF=0 io.github.Geocld.XStreamingDesktop`.
+
 ### Automatic VA-API and DMA-BUF presentation
 
 Linux release builds include the VA presenter alongside the normal worker. Local builds detect glslangValidator, pkg-config and development packages for GStreamer VA 1.24+, GStreamer app and video, libva, libdrm, XCB and XCB Shape. When dependencies are missing, only the normal worker is built. Set `XS_DMABUF=ON` at build time to require the presenter or `XS_DMABUF=OFF` to omit it. At runtime check that `gst-inspect-1.0 vah264dec` and `gst-inspect-1.0 h264parse` work on the target.
 
-With LSFG enabled, the app automatically tries native VA-API decoding for H.264 under X11 or XWayland with the default aspect ratio, fixed 30 FPS and 2× (including Auto when it selects 2×), FSR off and forced software decoding off. Other modes keep Chromium decoding. Set `XS_DMABUF=0` at launch to opt out. The hardware must support VA NV12 export as separate DRM PRIME layers and Vulkan import with the same format modifier, foreign queue ownership and XCB presentation. This path has been tested on a single AMD GPU. Native Wayland and multi-GPU selection are unsupported.
+Importing the DLL preserves the source FPS setting. With LSFG enabled, the app automatically tries native VA-API decoding for H.264 under X11 or XWayland with the default aspect ratio, fixed 30 FPS, Auto or 2× multiplier, FSR off and forced software decoding off. Auto tries direct 2× even on high-refresh displays. If the probe fails, Chromium resumes decoding and Auto selects the multiplier from the refresh rate. Explicit 3× or 4×, automatic source FPS detection and 60 FPS input keep Chromium decoding. Set `XS_DMABUF=0` at launch to opt out.
+
+The hardware must support VA NV12 export as separate DRM PRIME layers and Vulkan import with the same format modifier, foreign queue ownership and XCB presentation. This path has been tested on a single AMD GPU. Native Wayland and multi-GPU selection are unsupported.
 
 The native probe receives the complete stream from the first keyframe. Chromium also receives each keyframe to maintain WebRTC decode feedback, but skips the intervening delta frames. On the Ally, withholding all frames caused recurring H.264 reference gaps during camera pans. Forwarding just the first keyframe and then starving Chromium could stall reception. The app reports the native path as active only after the worker presents a real interpolated frame and an original frame. Audio and data channels stay connected. The VA decoder exports its surfaces directly to Vulkan. The compute shader converts NV12 into the LSFG input image and the presenter blits generated and original frames to an input-transparent child window. Decoded pixels never travel through a CPU buffer on this path. Compressed packets still cross the preload and process boundary. GPU conversion and presentation still write images.
 

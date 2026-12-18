@@ -1,20 +1,22 @@
-#!/bin/bash
-echo Run this under flatpak folder. Press Enter to continue
-read confirm
-sudo pacman -Syu
-sudo pacman -S python-aiohttp python-toml python-pipx flatpak flatpak-builder yarn npm nodejs base-devel git
-flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+app=io.github.Geocld.XStreamingDesktop
+mkdir -p dist/flatpak
+work=$(mktemp -d "$PWD/dist/flatpak/source.XXXXXXXX")
+trap 'rm -rf -- "$work"' EXIT
 
-git clone https://github.com/flatpak/flatpak-builder-tools
-cd flatpak-builder-tools/
-fbtPath=$(pwd)
-pipx install ./node --force
-export PATH=${PATH}:${HOME}/.local/bin
-cd ..
+# Match a clean CI checkout, including edits to tracked files. In particular,
+# do not copy node_modules, local runtimes or a previous native build.
+git ls-files -z | tar -cf - --null -T - | tar -xf - -C "$work"
+if [[ -n "${YARN_SOURCES:-}" ]]; then
+    cp "$YARN_SOURCES" "$work/flatpak/yarn-sources.json"
+else
+    flatpak-node-generator yarn yarn.lock -o "$work/flatpak/yarn-sources.json"
+fi
 
-flatpak-node-generator yarn ../yarn.lock -o ./yarn-sources.json
-flatpak-builder --force-clean build-dir ./dev.Geocld.XStreamingDesktop.yml
-flatpak build-export export-dir build-dir
-flatpak build-bundle export-dir XStreamingDesktop.flatpak dev.Geocld.XStreamingDesktop --runtime-repo=https://flathub.org/repo/flathub.flatpakrepo
-
-echo done
+cd dist/flatpak
+flatpak-builder --user --install-deps-from=flathub --force-clean \
+    --repo=repo build-dir "$work/flatpak/$app.yml"
+flatpak build-bundle repo XStreamingDesktop.flatpak "$app" \
+    --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
