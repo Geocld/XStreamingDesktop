@@ -24,9 +24,13 @@ On one ROG Ally running Bazzite, two freezes coincided with scans. The longest g
 
 If scans coincide with freezes, [WiFi Guard](https://github.com/AreChen/decky-wifi-guard) is an optional third-party plugin. Review its source and requirements before granting root access. It requires systemd, NetworkManager, wpa_supplicant with D-Bus, Python 3 and dbus-python. It supports existing `simple` scan policies and does not support iwd.
 
-1. Download `decky-wifi-guard.zip` from [Releases](https://github.com/AreChen/decky-wifi-guard/releases) and use Decky's **Install Plugin from ZIP File** in developer settings.
-2. In **Decky → WiFi Guard**, turn on **Pause background scans**. It defaults to off.
-3. Check for **Streaming · scans paused** after connecting and **Waiting for a stream** after disconnecting. The plugin infers streaming from XStreaming UDP sockets. A frozen stream can still appear active. Turn the switch off to restore scanning manually and before uninstalling.
+1. Download `decky-wifi-guard.zip` from the [WiFi Guard v0.2.0 release](https://github.com/AreChen/decky-wifi-guard/releases/tag/v0.2.0) and use Decky's **Install Plugin from ZIP File** in developer settings.
+2. Open **Decky → WiFi Guard**, select **XStreaming** under **During streaming**, and enable **Pause background Wi-Fi scans**. New installs preselect XStreaming and leave the master switch off.
+3. After connecting to Xbox, check for **Background scans paused** and XStreaming in the panel. After disconnecting, scanning resumes and the panel shows **Waiting for selected apps** if no other app is active.
+
+Starting with v0.2.0, WiFi Guard can protect multiple apps at once. You can select **Moonlight** independently. WiFi Guard infers streaming from each client's UDP sockets, so a frozen stream can still appear active. Under **Custom · While running**, pick other running apps or enter up to 32 executable names. Custom apps also trigger protection in menus and in the background.
+
+If scanning stays paused after disconnecting, check the apps listed in the panel. Scanning resumes when the last match disconnects, exits or is removed. Turn the master switch off to restore scanning immediately or before uninstalling.
 
 Pausing scans can delay roaming. Explicit scans by the system or user may still occur.
 

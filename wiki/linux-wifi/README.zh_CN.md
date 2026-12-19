@@ -24,9 +24,13 @@ watch -n 1 busctl get-property org.freedesktop.NetworkManager "$path" org.freede
 
 如果确认卡顿与扫描相关，可选用第三方开源插件 [WiFi Guard](https://github.com/AreChen/decky-wifi-guard)。它需要 root 权限，请先审阅代码和适用条件。需要 systemd、NetworkManager、支持 D-Bus 的 wpa_supplicant、Python 3 和 dbus-python。仅支持已有的 `simple` 扫描策略，不支持 iwd。
 
-1. 从[发布页](https://github.com/AreChen/decky-wifi-guard/releases)下载 `decky-wifi-guard.zip`，在 Decky 开发者选项中选择从 ZIP 安装。
-2. 在 **Decky → WiFi Guard** 打开默认关闭的「串流时暂停 Wi-Fi 扫描」。
-3. 连接后检查是否显示「已暂停后台扫描」。断开后应回到「等待 Xbox 串流」。插件根据 XStreaming 的 UDP 套接字判断连接状态，画面冻结时可能仍判定为串流中。关闭开关可手动恢复，卸载前也请先关闭。
+1. 从 [WiFi Guard v0.2.0 发布页](https://github.com/AreChen/decky-wifi-guard/releases/tag/v0.2.0)下载 `decky-wifi-guard.zip`，在 Decky 开发者选项中选择从 ZIP 安装。
+2. 打开 **Decky → WiFi Guard**，在「仅串流期间」勾选 **XStreaming**，开启「自动暂停 Wi-Fi 后台扫描」。首次安装时已预选 XStreaming，总开关默认关闭。
+3. 连接 Xbox 后，确认面板显示「已暂停后台扫描」和 XStreaming。断开后，如果没有其他应用触发保护，面板会显示「等待所选应用」，扫描恢复。
+
+从 v0.2.0 起，WiFi Guard 可以同时保护多个应用。**Moonlight** 可单独勾选。两款客户端都通过 UDP 套接字推断串流状态，画面冻结时仍可能被判定为串流中。其他应用可在「自定义 · 运行期间」从运行列表选择，或手动输入可执行文件名（最多 32 个）。自定义应用停留在菜单或后台也会触发保护。
+
+若断开后仍未恢复扫描，请检查面板列出的应用。最后一个匹配项断开、退出或被移除后才会自动恢复。关闭总开关可立即恢复，卸载前也请先关闭。
 
 暂停扫描可能延迟漫游。系统或用户主动触发的扫描仍可能发生。
 
