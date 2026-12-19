@@ -22,7 +22,9 @@ watch -n 1 busctl get-property org.freedesktop.NetworkManager "$path" org.freede
 
 ## 已安装 Decky 的掌机
 
-如果确认卡顿与扫描相关，可选用第三方开源插件 [WiFi Guard](https://github.com/AreChen/decky-wifi-guard)。它需要 root 权限，请先审阅代码和适用条件。需要 systemd、NetworkManager、支持 D-Bus 的 wpa_supplicant、Python 3 和 dbus-python。仅支持已有的 `simple` 扫描策略，不支持 iwd。
+如果卡顿与扫描反复重合，可选用第三方插件 [WiFi Guard](https://github.com/AreChen/decky-wifi-guard)。下方的 ZIP 未经 Decky 商店审核，插件需要 root 权限。安装前请审阅源码和 [Decky 插件安全说明](https://github.com/SteamDeckHomebrew/wiki/blob/main/user-guide/plugin-safety.md)。
+
+插件需要 systemd、NetworkManager、支持 D-Bus 的 wpa_supplicant、Python 3 和 dbus-python。仅支持已有的 `simple` 扫描策略，不支持 iwd。
 
 1. 从 [WiFi Guard v0.2.0 发布页](https://github.com/AreChen/decky-wifi-guard/releases/tag/v0.2.0)下载 `decky-wifi-guard.zip`，在 Decky 开发者选项中选择从 ZIP 安装。
 2. 打开 **Decky → WiFi Guard**，在「仅串流期间」勾选 **XStreaming**，开启「自动暂停 Wi-Fi 后台扫描」。首次安装时已预选 XStreaming，总开关默认关闭。

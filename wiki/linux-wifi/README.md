@@ -22,7 +22,9 @@ On one ROG Ally running Bazzite, two freezes coincided with scans. The longest g
 
 ## Handhelds with Decky
 
-If scans coincide with freezes, [WiFi Guard](https://github.com/AreChen/decky-wifi-guard) is an optional third-party plugin. Review its source and requirements before granting root access. It requires systemd, NetworkManager, wpa_supplicant with D-Bus, Python 3 and dbus-python. It supports existing `simple` scan policies and does not support iwd.
+If scans repeatedly coincide with freezes, [WiFi Guard](https://github.com/AreChen/decky-wifi-guard) is an optional third-party plugin. The ZIP below has not been reviewed by the Decky Plugin Store. Review the source and [Decky's plugin safety guide](https://github.com/SteamDeckHomebrew/wiki/blob/main/user-guide/plugin-safety.md) before granting root access.
+
+The plugin requires systemd, NetworkManager, wpa_supplicant with D-Bus, Python 3 and dbus-python. It supports existing `simple` scan policies and does not support iwd.
 
 1. Download `decky-wifi-guard.zip` from the [WiFi Guard v0.2.0 release](https://github.com/AreChen/decky-wifi-guard/releases/tag/v0.2.0) and use Decky's **Install Plugin from ZIP File** in developer settings.
 2. Open **Decky → WiFi Guard**, select **XStreaming** under **During streaming**, and enable **Pause background Wi-Fi scans**. New installs preselect XStreaming and leave the master switch off.
