@@ -4,7 +4,7 @@ const fs = require('node:fs')
 const { tmpdir } = require('node:os')
 const { join, resolve } = require('node:path')
 const { vulkanWorker } = require('../main/vulkanWorker.ts')
-const { importLsfg, lsfgRuntime } = require('../main/lsfgRuntime.ts')
+const { importLsfg, lsfgRuntime, resolveLsfg } = require('../main/lsfgRuntime.ts')
 
 async function test() {
   const dir = resolve(process.argv[2] || 'native/video/build/linux')
@@ -26,12 +26,27 @@ async function test() {
     assert.equal(await lsfgRuntime(dir, unknown, false), 'invalid')
     assert.equal(await importLsfg(dir, tmp, unknown, true), undefined)
     await assert.rejects(run(vulkanWorker(binary, unknown), new ArrayBuffer(src.byteLength)), /worker exited/)
+    fs.writeFileSync(invalid, Buffer.alloc(6267904))
+    assert.equal(await lsfgRuntime(dir, invalid, true), 'invalid')
+    assert.equal(await importLsfg(dir, tmp, invalid, true), undefined)
+    await assert.rejects(run(vulkanWorker(binary, invalid), new ArrayBuffer(src.byteLength)), /worker exited/)
     const dll = process.env.XSTREAMING_LSFG_DLL
     if (!dll) return
+    if (fs.statSync(dll).size === 6267904) {
+      const { lsfgInfo } = require('../main/lsfgRuntime.ts')
+      assert.deepEqual(await lsfgInfo(dir, dll, true), { status: 'ready', lsfg4: true })
+      assert.deepEqual(await lsfgInfo(undefined, dll, true), { status: 'ready', lsfg4: true })
+      assert.equal(await lsfgRuntime(dir, dll, false), 'invalid')
+    }
     const saved = await importLsfg(dir, tmp, dll, true)
-    assert.equal(saved, join(tmp, 'lsfg', /lsfg-vk\.dll$/i.test(dll) ? 'lsfg-vk.dll' : 'Lossless.dll'))
+    assert.equal(saved, join(tmp, 'lsfg', fs.statSync(dll).size === 6267904 ? '4.0' : '', /lsfg-vk\.dll$/i.test(dll) ? 'lsfg-vk.dll' : 'Lossless.dll'))
     assert.equal(await importLsfg(dir, tmp, invalid, true), undefined)
     assert.deepEqual(fs.readFileSync(saved), fs.readFileSync(dll))
+    const version = fs.statSync(dll).size === 6267904 ? '4.0' : '3.1'
+    const other = version === '4.0' ? '3.1' : '4.0'
+    assert.deepEqual(await resolveLsfg('', [invalid, saved], version), { path: saved, models: [version] })
+    assert.equal((await resolveLsfg(saved, [invalid], other)).path, '')
+    assert.equal((await resolveLsfg(saved, [], '/untrusted.dll')).path, saved)
     const worker = vulkanWorker(binary, saved)
     try {
       for (const factor of [2, 3, 4]) {

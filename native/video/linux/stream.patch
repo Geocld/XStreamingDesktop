@@ -93,7 +93,7 @@
          ///
 -        Device(const Instance& instance, uint64_t deviceUUID, bool forceDisableFp16);
 +        Device(const Instance& instance, uint64_t deviceUUID, bool forceDisableFp16,
-+            bool (*compatible)(VkPhysicalDevice));
++            bool (*compatible)(VkPhysicalDevice), bool lsfg4);
 
          /// Get the Vulkan handle.
 --- a/framegen/src/core/device.cpp
@@ -108,7 +108,7 @@
 
 -Device::Device(const Instance& instance, uint64_t deviceUUID, bool forceDisableFp16) {
 +Device::Device(const Instance& instance, uint64_t deviceUUID, bool forceDisableFp16,
-+            bool (*compatible)(VkPhysicalDevice)) {
++            bool (*compatible)(VkPhysicalDevice), bool lsfg4) {
      // get all physical devices
      uint32_t deviceCount{};
 @@ -38,8 +37,25 @@
@@ -137,15 +137,16 @@
 +#endif
              break;
          }
-@@ -47,5 +63,6 @@
+@@ -47,5 +63,7 @@
      if (!physicalDevice)
          throw LSFG::vulkan_error(VK_ERROR_INITIALIZATION_FAILED,
 -            "Could not find physical device with UUID");
++            lsfg4 ? "LSFG 4 requires Vulkan 1.2, memory model, robust buffers and storage image writes" :
 +            compatible ? "lsfg-vk.dll requires Vulkan 1.2, extended storage formats and 111 sampled + 111 storage images" :
 +                         "Could not find physical device with UUID");
 
      // find queue family indices
-@@ -92,8 +109,8 @@
+@@ -92,8 +110,8 @@
      const VkPhysicalDeviceVulkan12Features features12{
          .sType = VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES,
 -        .pNext = &features13,
@@ -154,18 +155,20 @@
 -        .timelineSemaphore = VK_TRUE,
 -        .vulkanMemoryModel = VK_TRUE
 +        .timelineSemaphore = compatible ? VK_FALSE : VK_TRUE,
-+        .vulkanMemoryModel = compatible ? VK_FALSE : VK_TRUE
++        .vulkanMemoryModel = compatible && !lsfg4 ? VK_FALSE : VK_TRUE
      };
      const VkDeviceQueueCreateInfo computeQueueDesc{
-@@ -103,4 +120,7 @@
+@@ -103,4 +121,9 @@
          .pQueuePriorities = &queuePriority
      };
 +    VkPhysicalDeviceFeatures enabled{};
++    enabled.robustBufferAccess = lsfg4;
++    enabled.shaderStorageImageWriteWithoutFormat = lsfg4;
 +    enabled.shaderStorageImageExtendedFormats = compatible ? VK_TRUE : VK_FALSE;
 +    // The final extension (robustness2) is used only by the classic path.
      const VkDeviceCreateInfo deviceCreateInfo{
          .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
-@@ -108,6 +128,7 @@
+@@ -108,6 +131,7 @@
          .queueCreateInfoCount = 1,
          .pQueueCreateInfos = &computeQueueDesc,
 -        .enabledExtensionCount = static_cast<uint32_t>(requiredExtensions.size()),

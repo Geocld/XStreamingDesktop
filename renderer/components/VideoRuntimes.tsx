@@ -16,7 +16,7 @@ function RuntimeRow({ engine, label, onVulkanDll }: { engine: Engine, label: str
     try {
       const result = await window.videoEffects.runtime(action, engine);
       setInfo(result);
-      onVulkanDll?.(/lsfg-vk\.dll$/i.test(result.path));
+      onVulkanDll?.(!!result.lsfg4 || /lsfg-vk\.dll$/i.test(result.path));
       if (result.rejected) addToast({ title: t("runtime_rejected", { files }), color: "warning" });
     } catch {
       addToast({ title: t("runtime_error"), color: "warning" });
@@ -31,7 +31,7 @@ function RuntimeRow({ engine, label, onVulkanDll }: { engine: Engine, label: str
     <div className="flex flex-wrap items-center gap-2 border-t border-divider py-3">
       <div className="min-w-0 flex-1 basis-64">
         <div className="flex flex-wrap items-center gap-2">
-          <span className="font-medium">{label}</span>
+          <span className="font-medium">{label}{engine === "lsfg" && info?.status === "ready" && (info.lsfg4 ? " 4.0" : " 3.1")}</span>
           <span role="status" className={info?.status === "ready" ? "text-success text-sm" : "text-warning text-sm"}>
             {info && t("runtime_" + info.status)}
           </span>
@@ -61,7 +61,7 @@ export default function VideoRuntimes({ onVulkanDll }: LsfgProps) {
           <summary tabIndex={0} className="cursor-pointer font-semibold">{t("runtime_title")}</summary>
           <div className="mt-4">
             <RuntimeRow engine="intel" label="Intel XeFG 2×" />
-            <RuntimeRow engine="lsfg" onVulkanDll={onVulkanDll} label="Lossless Scaling · LSFG 3.1" />
+            <RuntimeRow engine="lsfg" onVulkanDll={onVulkanDll} label="Lossless Scaling · LSFG" />
             <RuntimeRow engine="cuda" label="CUDA XeMFG 2× / 4× / 6×" />
           </div>
         </details>

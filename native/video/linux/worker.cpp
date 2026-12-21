@@ -91,9 +91,11 @@ static void run(unsigned width, unsigned height, unsigned count, auto readFrame,
     Core::Instance instance;
     // The pinned backend uses this sentinel to select the first device.
     const bool modern = XS::isVulkanDll();
-    Vulkan vk{.device{instance, 0x1463ABAC, std::getenv("XS_LSFG_FP32") != nullptr,
-                      modern ? XS::supportsVulkanDll : nullptr}};
     std::optional<XS::Kernels> kernels;
+    const bool four = !modern && XS::readLsfg4(kernels.emplace());
+    if (!four) kernels.reset();
+    auto compatible = four ? XS::supportsLsfg4 : modern ? XS::supportsVulkanDll : nullptr;
+    Vulkan vk{.device{instance, 0x1463ABAC, std::getenv("XS_LSFG_FP32") != nullptr, compatible, four}};
     if (modern) kernels.emplace(XS::readKernels(vk.device.getFP16Support()));
     if (adapter) {
         VkPhysicalDeviceProperties props{};
@@ -180,6 +182,11 @@ int wmain(int argc, wchar_t** argv) {
 int main(int argc, char** argv) try {
 #ifdef XS_DMABUF
     if ((argc != 3 && argc != 4) || setenv("LSFG_DLL", argv[1], 1)) return 2;
+    // Gamescope's WSI layer can present this child as a full-screen surface,
+    // bypassing the X11 Shape cutouts for Electron's HUD and menu. Use normal
+    // XCB presentation in this process only, before creating the Vulkan instance.
+    if (unsetenv("ENABLE_GAMESCOPE_WSI") || setenv("DISABLE_GAMESCOPE_WSI", "1", 1))
+        throw std::runtime_error("Cannot configure X11 presentation");
     const auto factor = argc == 4 ? std::string_view(argv[3]) : "2";
     if (factor != "2" && factor != "3" && factor != "4") return 2;
     run(std::stoul(argv[2]), 0, factor.front() - '1', nullptr, nullptr);

@@ -21,3 +21,22 @@
 .performance-x-wrap-light span {
   color: #fff;
 }
+
+/* The native child leaves rectangular holes for these Chromium controls.
+   Do not blend a stale keyframe through the panel or the full-width strip. */
+html[data-direct-video] #performances,
+html[data-direct-video] #performances-x,
+html[data-direct-video] #actionBar {
+  background: #101318;
+  backdrop-filter: none;
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-direct-video] #performances {
+  min-width: min(15rem, 100vw);
+}
+
+html[data-direct-video] #performances-x > span {
+  background: transparent;
+  color: white;
+}

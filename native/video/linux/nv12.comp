@@ -4,9 +4,20 @@ layout(local_size_x=16, local_size_y=16) in;
 layout(binding=0) uniform sampler2D luma;
 layout(binding=1) uniform sampler2D chroma;
 layout(binding=2, rgba8) writeonly uniform image2D dest;
-layout(push_constant) uniform Params { int fullRange; int sd; };
+layout(binding=3, std430) buffer Probe { uint sum; uint previous[]; };
+layout(push_constant) uniform Params { int fullRange; int sd; int probe; };
 void main() {
     ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    if (probe != 0) {
+        // 128 x 80 points over the visible area, excluding VA padding.
+        uint i = uint(p.y * 128 + p.x);
+        ivec2 at = (2 * p + 1) * imageSize(dest) / ivec2(256, 160);
+        uint value = uint(round(texelFetch(luma, at, 0).r * 255.0));
+        int diff = abs(int(value) - int(previous[i]));
+        previous[i] = value;
+        if (diff > 4) atomicAdd(sum, uint(min(64, diff - 4)));
+        return;
+    }
     if (any(greaterThanEqual(p, imageSize(dest)))) return;
     float y = texelFetch(luma, p, 0).r;
     vec2 uv = texelFetch(chroma, p / 2, 0).rg - vec2(128.0/255.0);

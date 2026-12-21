@@ -1,5 +1,6 @@
 import { useState, useEffect } from "react";
 import { useTranslation } from "next-i18next";
+import { streamSize } from "../lib/streamDimensions";
 import { useSettings } from "../context/userContext";
 
 type FrameRates = { engine: string, detected?: number, input: number, output: number, display: number,
@@ -64,16 +65,13 @@ function Perform({ xPlayer, connectState }) {
     };
   }, [xPlayer, connectState]);
 
-  let resolutionText = '';
-  if (performance.resolution) {
-    resolutionText = performance.resolution;
-    if (settings.resolution === 1081) {
-      resolutionText = resolutionText + '(HQ)';
-    }
-  }
+  const resolutionText = performance.resolution;
+  const mode = Number(settings.resolution);
+  const target = streamSize(mode);
 
   const rates: FrameRates = performance.effects;
   const details = [
+    target && t('resolution_target', { height: target.height }) + (mode === 1081 ? ' (HQ)' : ''),
     performance.codec,
     rates ? t('fg_stream') + ' ' + (performance.fps ?? "--") : `FPS: ${performance.fps ?? "--"}`,
     ...(rates ? [

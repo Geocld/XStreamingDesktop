@@ -1,5 +1,5 @@
 import { app as ElectronApp, BrowserWindow, dialog, screen, powerSaveBlocker, ipcMain } from "electron";
-import { importLsfg, lsfgRuntime } from './lsfgRuntime'
+import { importLsfg, lsfgInfo, resolveLsfg } from './lsfgRuntime'
 import { appendFile } from 'node:fs'
 import { join } from 'node:path'
 import { defaultRuntime, inspectRuntime, type Engine, type RuntimeInfo } from './videoRuntimes'
@@ -100,7 +100,7 @@ export default class Application {
     const vulkan = process.platform === 'linux'
     const lsfgOnly = metal || vulkan
     const lsfgDir = join(ElectronApp.isPackaged ? process.resourcesPath : join(__dirname, '../native'), 'video', 'build', vulkan ? 'linux' : 'metal')
-    if (this._isWindows || lsfgOnly) ipcMain.handle('video-runtime', async (event, action, key: Engine): Promise<RuntimeInfo> => {
+    if (this._isWindows || lsfgOnly) ipcMain.handle('video-runtime', async (event, action, key: Engine, model?: string): Promise<RuntimeInfo> => {
       const win: BrowserWindow = this._mainWindow
       if (!win || event.sender !== win.webContents || event.senderFrame !== win.webContents.mainFrame ||
           (lsfgOnly && key !== 'lsfg') || !['lsfg', 'intel', 'cuda'].includes(key) || !['check', 'choose', 'reset'].includes(action))
@@ -110,7 +110,10 @@ export default class Application {
         throw new Error('Invalid video runtime origin')
       const entry = 'videoRuntimes.' + key
       let rejected = false
-      if (action === 'reset') this._store.delete(entry)
+      if (action === 'reset') {
+        this._store.delete(entry)
+        if (key === 'lsfg') this._store.delete('videoRuntimes.previousLsfg')
+      }
       if (action === 'choose') {
         const result = await dialog.showOpenDialog(win, key === 'lsfg'
           ? { properties: ['openFile'], filters: [{ name: metal ? 'Lossless.dll' : 'Lossless.dll / lsfg-vk.dll', extensions: ['dll'] }] }
@@ -124,22 +127,37 @@ export default class Application {
               return { path: imported, custom: true, status: 'ready' }
             }
             rejected = true
-          } else if (await inspectRuntime(key, path) === 'ready') this._store.set(entry, path)
+          } else if (await inspectRuntime(key, path) === 'ready') {
+            const previous = this._store.get(entry) as string
+            if (key === 'lsfg' && previous && previous !== path) this._store.set('videoRuntimes.previousLsfg', previous)
+            this._store.set(entry, path)
+          }
           else rejected = true
         }
       }
       const custom = this._store.get(entry) as string
       if (lsfgOnly) {
-        const path = custom || process.env.XSTREAMING_LSFG_DLL || ''
+        const current = custom || process.env.XSTREAMING_LSFG_DLL || ''
+        const folder = join(ElectronApp.getPath('userData'), 'lsfg')
+        const { path, models } = vulkan ? await resolveLsfg(current, [
+          process.env.XSTREAMING_LSFG_DLL, join(folder, 'lsfg-vk.dll'), join(folder, '4.0', 'Lossless.dll'),
+          join(folder, 'Lossless.dll'),
+        ], model) : { path: current, models: undefined }
         const refreshHz = screen.getDisplayMatching(win.getBounds()).displayFrequency
         const handle = vulkan && process.env.DISPLAY && !settings.force_software_decode &&
           ElectronApp.commandLine.getSwitchValue('ozone-platform') !== 'wayland'
           ? win.getNativeWindowHandle() : undefined
         const xid = handle?.length >= 4 ? handle.readUInt32LE(0) : undefined
-        return { path, custom: !!custom, status: await lsfgRuntime(lsfgDir, path, vulkan), rejected, refreshHz, xid }
+        return { path, custom: !!custom, ...await lsfgInfo(lsfgDir, path, vulkan), rejected, refreshHz, xid, models }
       }
       const path = custom || defaultRuntime(key, process.resourcesPath)
       const refreshHz = screen.getDisplayMatching(win.getBounds()).displayFrequency
+      if (key === 'lsfg') {
+        const selected = await resolveLsfg(path, [
+          this._store.get('videoRuntimes.previousLsfg') as string, defaultRuntime(key, process.resourcesPath),
+        ], model)
+        return { ...selected, custom: !!custom, ...await lsfgInfo(undefined, selected.path, true), rejected, refreshHz }
+      }
       return { path, custom: !!custom, status: await inspectRuntime(key, path), rejected, refreshHz }
     })
     ipcMain.on('video-effects-error', (event, mode, error) => {

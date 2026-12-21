@@ -84,7 +84,7 @@ async function main() {
     const src = new ArrayBuffer(128 * 128 * 4)
     for (const invalid of [[], [src, src, src, src], [src, new ArrayBuffer(1)]])
       assert.throws(() => generate(dll, 128, 128, src, invalid, false, 0, 30), TypeError)
-    const modern = /lsfg-vk\.dll$/i.test(dll)
+    const modern = /lsfg-vk\.dll$/i.test(dll) || require('node:fs').statSync(dll).size === 6267904
     if (modern) {
       // A Vulkan-only runtime is never valid as a D3D11 input.
       await assert.rejects(generate(dll, 128, 128, src, new ArrayBuffer(src.byteLength), false, 0, 30),

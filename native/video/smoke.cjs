@@ -6,17 +6,21 @@ const assert = require('node:assert/strict')
 const lsfgOnly = process.platform === 'darwin' || process.platform === 'linux'
 if (lsfgOnly) protocol.registerSchemesAsPrivileged([{ scheme: 'app', privileges: { standard: true, secure: true } }])
 
-ipcMain.handle('video-runtime', (_, action, engine) => {
+const { identifyLsfg } = require('../../main/lsfgFile.js')
+let lsfg4 = false
+ipcMain.handle('video-runtime', async (_, action, engine) => {
   if (lsfgOnly) {
     const dll = process.env.XSTREAMING_LSFG_DLL
-    return { path: dll, refreshHz: Number(process.env.REFRESH_HZ || 60), status: dll && engine === 'lsfg' ? 'ready' : 'missing' }
+    lsfg4 = await identifyLsfg(dll, true) === 'lsfg4'
+    return { path: dll, lsfg4, refreshHz: Number(process.env.REFRESH_HZ || 60), status: dll && engine === 'lsfg' ? 'ready' : 'missing' }
   }
   const paths = {
     lsfg: process.env.XSTREAMING_LSFG_DLL || path.join(process.env['ProgramFiles(x86)'], 'Steam/steamapps/common/Lossless Scaling/Lossless.dll'),
     intel: process.env.XSTREAMING_INTEL_XEFG_DIR || path.join(__dirname, 'build/intel'),
     cuda: process.env.XSTREAMING_XEFG_DIR || path.join(process.env.APPDATA, 'dev.openplayer.app/storage/video-runtimes/xefg')
   }
-  return { path: paths[engine], status: 'ready', refreshHz: Number(process.env.REFRESH_HZ || 60) }
+  lsfg4 = engine === 'lsfg' && await identifyLsfg(paths.lsfg, true) === 'lsfg4'
+  return { path: paths[engine], lsfg4, status: 'ready', refreshHz: Number(process.env.REFRESH_HZ || 60) }
 })
 
 if (process.env.VULKAN) {
@@ -271,7 +275,7 @@ app.whenReady().then(async () => {
     console.log('Composited light/dark pixels', white, black)
     assert.ok(white > 160 && black < 80)
     if (process.env.EXPECT_FAILURE) {
-      const modern = /lsfg-vk\.dll$/i.test(process.env.XSTREAMING_LSFG_DLL || '')
+      const modern = lsfg4 || /lsfg-vk\.dll$/i.test(process.env.XSTREAMING_LSFG_DLL || '')
       assert.deepEqual(result.statuses, ['active', modern ? 'vulkan_failed' : 'failed'])
       assert.ok(result.playing && result.outputHeight === undefined && result.stopped)
       continue
@@ -287,7 +291,7 @@ app.whenReady().then(async () => {
     if (mode === 'lsfg' && process.env.EXPECT_FACTOR) {
       const factor = Number(process.env.EXPECT_FACTOR)
       const backend = process.env.EXPECT_BACKEND || (process.platform === 'darwin' ? 'Metal' : 'Vulkan')
-      assert.equal(result.rates.engine, `LSFG 3.1 · ${backend} ${factor}×`)
+      assert.equal(result.rates.engine, `LSFG ${lsfg4 ? '4.0' : '3.1'} · ${backend} ${factor}×`)
       assert.ok(Math.abs(output - input * factor) <= factor)
     }
     assert.ok(result.stopped && display > 30 && input > 15)

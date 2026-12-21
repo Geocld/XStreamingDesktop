@@ -56,6 +56,7 @@ win:
         - build/Release/video-worker.exe
         - build/Release/lsfg-worker.exe
         - build/Release/LICENSE-volk
+        - build/Release/LICENSE-lsfg4*
         - build/Release/LICENSE-Vulkan-Headers
         - LICENSE-lsfg-vk.md
         - LICENSE-OpenPlayer

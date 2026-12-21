@@ -46,7 +46,7 @@ Mac 版内置 [lsfg-metal](https://github.com/MaximKotliar/lsfg-metal) 和 [SPIR
 
 ## Linux（实验性）
 
-AppImage、deb 和本仓库的 Flatpak 版使用 [lsfg-vk 的 MIT 版本](https://github.com/PancakeTAS/lsfg-vk/tree/ff1a0f72a7d6d08b84d58b7b4dc5f05c9f904f98/framegen) 在独立进程中插帧。打开「画质增强 → 导入并开启」，选择正版 `Lossless.dll` 或 `lsfg-vk.dll`，应用会在本机保存副本。支持自动、2×、3× 和 4×。旧版需要支持 Vulkan 1.3 和 robustness2 空描述符的显卡与驱动，无需安装 Vulkan 层或开启 Electron 的 Vulkan 选项。高分辨率下，进程间传输画面可能影响性能。
+AppImage、deb 和本仓库的 Flatpak 版使用 [LSFG4-VK](https://github.com/AreChen/LSFG4-VK) 和 [lsfg-vk 的 MIT 版本](https://github.com/PancakeTAS/lsfg-vk/tree/ff1a0f72a7d6d08b84d58b7b4dc5f05c9f904f98/framegen) 在独立进程中插帧。打开「画质增强 → 导入并开启」，选择正版 `Lossless.dll` 或 `lsfg-vk.dll`，应用会在本机保存副本。支持自动、2×、3× 和 4×。旧版需要支持 Vulkan 1.3 和 robustness2 空描述符的显卡与驱动，无需安装 Vulkan 层或开启 Electron 的 Vulkan 选项。高分辨率下，进程间传输画面可能影响性能。
 
 ## Windows 帧生成与超分辨率
 
@@ -56,7 +56,7 @@ AppImage、deb 和本仓库的 Flatpak 版使用 [lsfg-vk 的 MIT 版本](https:
 
 | 方式 | 依赖 | 默认读取位置 |
 | --- | --- | --- |
-| LSFG 3.1 | 正版 Lossless Scaling，旧版支持 Vulkan 1.3 或 Direct3D 11，新版仅支持 Vulkan | `%ProgramFiles(x86)%\Steam\steamapps\common\Lossless Scaling\Lossless.dll` 或同目录的 `lsfg-vk.dll` |
+| LSFG 4.0 / 3.1 | 正版 Lossless Scaling，4.0 使用 Vulkan 1.2 及以上，经典 3.1 可回退到 Direct3D 11 | `%ProgramFiles(x86)%\Steam\steamapps\common\Lossless Scaling\Lossless.dll` 或同目录的 `lsfg-vk.dll` |
 | Intel XeFG 2× | 兼容 Direct3D 12 的显卡，原版 `libxess_fg.dll` 1.3.1.78 和 `libxell.dll` 1.3.2.10 | Windows x64 包已内置 Intel 原版，可用 `XSTREAMING_INTEL_XEFG_DIR` 指定其他目录 |
 | CUDA XeMFG 2×、4×、6× | NVIDIA 显卡、Direct3D 12 和 [OpenPlayer 支持的 CUDA 运行库](https://github.com/AreChen/OpenPlayer/blob/main/docs/plugins/native-sdk.md#cuda-xemfg-frame-generation-on-windows-x64) | `%APPDATA%\dev.openplayer.app\storage\video-runtimes\xefg` 下的 `libxess_fg.dll` 和 `libxell.dll` |
 
@@ -68,7 +68,9 @@ AppImage、deb 和本仓库的 Flatpak 版使用 [lsfg-vk 的 MIT 版本](https:
 
 主机串流时，先在 Xbox Series X|S 的「设置 → 常规 → 电视和显示选项」中选择 1440p 或 4K UHD，再重新连接。若面板同时显示「请求 1440p」和「分辨率 1920 × 1080」，说明当前收到的是 1080p，开启 FSR 不会改变接收分辨率。
 
-Windows x64 和 Linux 均支持 Steam 构建 24979361 的 `lsfg-vk.dll`。新版需要 Vulkan 1.2 及以上、扩展存储图像格式和足够的图像描述符。两版均使用 LSFG 3.1 模型。新版只走 Vulkan，失败时恢复普通串流。切换文件后请重新连接。
+**LSFG 4.0** 支持 Windows x64 和 Linux。在 Steam 中打开 Lossless Scaling 的本地文件，选择 `Lossless.dll`（已验证构建 **27515791**）。应用根据 SHA-256 区分同名版本，需要 Vulkan 1.2 及以上、健壮缓冲区访问、Vulkan 内存模型和存储图像支持。Linux 已导入旧版的用户需要重新导入。重连后可在性能面板确认 **LSFG 4.0**。应用不附带 DLL 或模型资源。
+
+**LSFG 3.1** 可继续使用经典版 `Lossless.dll` 或 Steam 构建 24979361 的 `lsfg-vk.dll`。后者需要 Vulkan 1.2 及以上、扩展存储图像格式和足够的图像描述符。4.0 与 `lsfg-vk.dll` 只走 Vulkan，失败后恢复普通串流。macOS Metal 仍需经典 3.1 版。
 
 旧版 LSFG 后端默认优先使用 Vulkan（`lsfg-worker.exe`），不可用时回退到 Direct3D 11（`video-worker.exe`，仅 2×）。Vulkan 支持 2×、3×、4×，也可以根据游戏帧率和显示器刷新率自动选择倍数。无需开启 Electron 的 Vulkan 选项。性能面板显示实际使用的后端、倍数、采样、生成和绘制帧率。
 

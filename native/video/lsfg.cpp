@@ -252,7 +252,9 @@ public:
 std::unique_ptr<Effect> createLsfg(const wchar_t* path, Size s) {
     const auto* name = wcsrchr(path, L'\\');
     if (!name) name = wcsrchr(path, L'/');
-    if (_wcsicmp(name ? name + 1 : path, L"Lossless.dll"))
+    WIN32_FILE_ATTRIBUTE_DATA file{};
+    if (_wcsicmp(name ? name + 1 : path, L"Lossless.dll") ||
+        (GetFileAttributesExW(path, GetFileExInfoStandard, &file) && !file.nFileSizeHigh && file.nFileSizeLow == 6267904))
         throw std::runtime_error("D3D11 requires classic Lossless.dll");
     return std::make_unique<Pipeline>(path, s);
 }
