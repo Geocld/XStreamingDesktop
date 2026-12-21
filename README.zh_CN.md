@@ -36,6 +36,12 @@ XStreaming 是一款开源的 Xbox/云游戏串流移动端客户端，借鉴了
 <img src="https://raw.githubusercontent.com/Geocld/XStreaming-desktop/main/images/xcloud2.jpg" />
 <img src="https://raw.githubusercontent.com/Geocld/XStreaming-desktop/main/images/settings.jpg" />
 
+## LSFG 文件选择（Windows x64 和 Linux）
+
+**推荐 4.0**，在 Steam 更新到最新默认分支，右键 **Lossless Scaling → 管理 → 浏览本地文件**，选择 `Lossless.dll`。需要 3.1 Vulkan 时，使用 `lsfg-vk` 分支的 `lsfg-vk.dll`。两者都需要 Vulkan 1.2 及相应显卡功能。
+
+[桌面版 LSFG 使用指南 · 分支选择、导入文件、确认插帧效果](wiki/lsfg/README.zh_CN.md)
+
 ## Apple Silicon 插帧
 
 在搭载 Apple 芯片的 Mac 上（macOS 15 及以上），打开「设置 → 画质增强 → 导入并开启」，选择 Steam 正版 Lossless Scaling 里的 `Lossless.dll`。应用会在本机保存副本，自动转换并开启 LSFG，默认自动识别游戏帧率和选择插帧倍数。无需安装 Xcode、Homebrew 或其他工具，之后可以移走原文件。
@@ -67,10 +73,6 @@ AppImage、deb 和本仓库的 Flatpak 版使用 [LSFG4-VK](https://github.com/A
 性能面板分别显示 WebRTC 串流帧率、插帧引擎每秒接受的原始采样数、插帧后每秒总输出数（含原帧）和画布每秒实际绘制数。例如，60 FPS 串流承载 30 FPS 游戏时，4× 在 60 Hz 屏幕上可能显示约 30 → 120 → 60。客户端按设置采样，无法直接测量游戏内部帧率。系统合成器和显示器还可能丢弃部分绘制帧。插帧会增加显示延迟，快速转动镜头时可能出现伪影。
 
 主机串流时，先在 Xbox Series X|S 的「设置 → 常规 → 电视和显示选项」中选择 1440p 或 4K UHD，再重新连接。若面板同时显示「请求 1440p」和「分辨率 1920 × 1080」，说明当前收到的是 1080p，开启 FSR 不会改变接收分辨率。
-
-**LSFG 4.0** 支持 Windows x64 和 Linux。在 Steam 中打开 Lossless Scaling 的本地文件，选择 `Lossless.dll`（已验证构建 **27515791**）。应用根据 SHA-256 区分同名版本，需要 Vulkan 1.2 及以上、健壮缓冲区访问、Vulkan 内存模型和存储图像支持。Linux 已导入旧版的用户需要重新导入。重连后可在性能面板确认 **LSFG 4.0**。应用不附带 DLL 或模型资源。
-
-**LSFG 3.1** 可继续使用经典版 `Lossless.dll` 或 Steam 构建 24979361 的 `lsfg-vk.dll`。后者需要 Vulkan 1.2 及以上、扩展存储图像格式和足够的图像描述符。4.0 与 `lsfg-vk.dll` 只走 Vulkan，失败后恢复普通串流。macOS Metal 仍需经典 3.1 版。
 
 旧版 LSFG 后端默认优先使用 Vulkan（`lsfg-worker.exe`），不可用时回退到 Direct3D 11（`video-worker.exe`，仅 2×）。Vulkan 支持 2×、3×、4×，也可以根据游戏帧率和显示器刷新率自动选择倍数。无需开启 Electron 的 Vulkan 选项。性能面板显示实际使用的后端、倍数、采样、生成和绘制帧率。
 

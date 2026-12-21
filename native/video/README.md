@@ -1,8 +1,8 @@
 # LSFG 4.0 on Linux and Windows x64
 
-Both Vulkan workers build [LSFG4-VK a99dd2f](https://github.com/AreChen/LSFG4-VK/tree/a99dd2faa08751df7bf56b4657cbdeedb8dfc9ef) from a checksum-pinned archive. The GPL-3.0-only runtime and DXBC translator share the worker's Volk dispatch table. The 3.1 MIT revision is unchanged. Only the user-supplied Steam build 27515791 `Lossless.dll` (6,267,904 bytes, SHA-256 `91bf76c28891de37b93ebf34c21b4f195da518a0a6f69e9f5dd642e04bb0d540`) selects 4.0. The file is read as data and checked again in the worker. No device-wide layer is required.
+Both Vulkan workers build [LSFG4-VK a99dd2f](https://github.com/AreChen/LSFG4-VK/tree/a99dd2faa08751df7bf56b4657cbdeedb8dfc9ef) from a checksum-pinned archive. The GPL-3.0-only runtime and DXBC translator share the worker's Volk dispatch table. The 3.1 MIT revision is unchanged. See the [desktop import guide](../../wiki/lsfg/README.md) for Steam branches and filenames. The picker and Vulkan workers authenticate the model resources independently. Changes to unrelated PE data do not require a new build allowlist. No device-wide layer is required.
 
-Set `XSTREAMING_LSFG_DLL` to the file. Run `node tests/vulkan.cjs` on Linux with and without `XS_LSFG_PIPE=1`, or `node native/video/test.cjs vulkan` on Windows. In the Electron loopback below use `MODES=lsfg`, `LSFG_FACTOR=2`, `EXPECT_FACTOR=2` and `EXPECT_BACKEND=Vulkan`. For VA-API use the Linux direct route with FSR off. Compare the input, generated and drawn rates separately. The Electron canvas loopback does not exercise DMA-BUF.
+Run `node tests/lsfgFile.cjs` with optional local paths to the 4.0 and 3.1 Vulkan files to check packaging changes and corrupted payload rejection. Set `XSTREAMING_LSFG_DLL` to the file. Run `node tests/vulkan.cjs` on Linux with and without `XS_LSFG_PIPE=1`, or `node native/video/test.cjs vulkan` on Windows. In the Electron loopback below use `MODES=lsfg`, `LSFG_FACTOR=2`, `EXPECT_FACTOR=2` and `EXPECT_BACKEND=Vulkan`. For VA-API use the Linux direct route with FSR off. Compare the input, generated and drawn rates separately. The Electron canvas loopback does not exercise DMA-BUF.
 
 The session uses FP16 weight dot products when supported. Set `XS_LSFG_FP32=1` for comparison. A single result bank is safe because the worker finishes each submission before reusing the images. Discontinuities re-seed bank zero without interpolating across the gap. Optional Android tiled preprocessing and edge protection are disabled.
 
@@ -22,11 +22,11 @@ On Windows x64 and Linux, set `XSTREAMING_LSFG_DLL` to one local file per test.
 
 | File | Requirements and behavior |
 | --- | --- |
-| 4.0 `Lossless.dll` | Steam build 27515791, Vulkan 1.2+, memory model, robust buffer access, extended storage image formats and formatless storage image writes. |
+| 4.0 `Lossless.dll` | Default Steam branch, Vulkan 1.2+, memory model, robust buffer access, extended storage image formats and formatless storage image writes. |
 | Classic 3.1 `Lossless.dll` | Original MIT backend, Vulkan 1.3 and robustness2 null descriptors. Windows Auto can retry with D3D11. This is also the file used by macOS Metal. |
-| `lsfg-vk.dll` | Steam build 24979361, 2,143,232 bytes, SHA-256 `d22b2d3f77b31fb7926a08dec2a118c6e83ba6e772fe0f16476abf986c865804`. Vulkan 1.2+, extended storage image formats, at least 111 sampled images and 111 storage images per stage and descriptor set, and 226 resources per stage. |
+| `lsfg-vk.dll` | `lsfg-vk` Steam branch. Vulkan 1.2+, extended storage image formats, at least 111 sampled images and 111 storage images per stage and descriptor set, and 226 resources per stage. |
 
-The “Vulkan 2.0” overlay identifies `lsfg-vk.dll`, which uses the same LSFG 3.1 model as the classic DLL. The desktop implementation in `linux/vulkan_dll.cpp` uses the interface and pass ordering documented by [AreChen's Android implementation](https://github.com/AreChen/XStreaming/commit/6eeea79ca24c70651915f05cb8f2e94f76736841). It uses the pinned MIT PE resource reader, Vulkan device and command buffers. The picker checks the new file's hash and the worker authenticates its own buffer before parsing RCDATA. Never package the DLL or exported shaders.
+The “Vulkan 2.0” overlay identifies `lsfg-vk.dll`, which uses the same LSFG 3.1 model as the classic DLL. The desktop implementation in `linux/vulkan_dll.cpp` uses the interface and pass ordering documented by [AreChen's Android implementation](https://github.com/AreChen/XStreaming/commit/6eeea79ca24c70651915f05cb8f2e94f76736841). The Vulkan workers use `model_resources.hpp` for both modern formats. `model.patch` applies the same reader to LSFG4-VK. The SHA-256 input consists of each byte length (uint32 little endian) followed by its RCDATA bytes, in order. For 4.0 these are IDs 401–432. For 3.1 Vulkan they are the named “0”, ID 1, IDs 3–26 and 51–74 (both precisions). An unsupported 4.0 payload fails even if it also carries classic shaders. Never package the DLL or exported shaders.
 
 Windows keeps the selected path. If both files are found in the same Steam directory, automatic discovery prefers the classic file. Linux imports each file under its original name. Selecting the new file forces Vulkan even when a prior Windows setting selected D3D11. If the worker cannot start, the app keeps normal video. Select the classic file to switch back. No changes to Steam branches are required.
 
@@ -89,7 +89,7 @@ The macOS adapter waits for Metal to finish each frame in the renderer. GPU read
 
 ## Linux Vulkan worker (experimental)
 
-Install a C++20 compiler, CMake, Make, curl, patch, OpenSSL and Vulkan development headers (Debian/Ubuntu: `build-essential cmake curl patch libvulkan-dev libssl-dev`). Run `npm run build:vulkan` before development. The Linux prebuild also runs it for AppImage and deb. A build without the binary hides the new controls.
+Install a C++20 compiler, CMake, Make, curl, patch and Vulkan development headers (Debian/Ubuntu: `build-essential cmake curl patch libvulkan-dev`). Run `npm run build:vulkan` before development. The Linux prebuild also runs it for AppImage and deb. A build without the binary hides the new controls.
 
 The source archive is pinned by commit and SHA-256 to [ff1a0f7](https://github.com/PancakeTAS/lsfg-vk/tree/ff1a0f72a7d6d08b84d58b7b4dc5f05c9f904f98). Only the MIT framegen 3.1 core, DLL resource reader and volk are used. The patch replaces external swapchain images with local transfer images, exposes staging memory and fixes handle cleanup in per-frame allocations. The worker performs Vulkan compute and returns the intermediate frames in order. The original frame stays in the preload. No system-wide layer is installed.
 

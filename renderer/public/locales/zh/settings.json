@@ -8,7 +8,7 @@
   "fg_multiplier": "插帧倍数",
   "fg_multiplier_desc": "自动根据游戏帧率和屏幕刷新率选择 2× 到 4×。倍数越高，GPU 负载越大。",
   "fg_multiplier_direct_desc": "输入帧率为自动、30 或 60 FPS，默认画面比例且关闭 FSR 时，自动倍数优先使用 VA-API 硬解直连 2×。不可用时按屏幕刷新率选择 2× 至 4×。",
-  "fg_vulkan_desc": "使用 LSFG 4.0 请导入 Steam 构建 27515791 的 Lossless.dll（Vulkan 1.2 及以上）。3.1 可导入 lsfg-vk.dll（构建 24979361，Vulkan 1.2 及以上）或经典版 Lossless.dll（Vulkan 1.3）。显卡检查通过后会保存本地副本。",
+  "fg_vulkan_desc": "4.0 使用 Steam 最新默认分支的 Lossless.dll。3.1 可选 lsfg-vk 分支的 lsfg-vk.dll 或经典版 Lossless.dll。检查通过后保存本地副本。",
   "fg_metal_desc": "选择正版 Lossless.dll，应用会在本机保存副本并自动完成转换。无需安装其他工具。",
   "fg_metal_import": "导入并开启",
   "fg_metal_replace": "更换文件",

@@ -8,7 +8,7 @@
   "fg_multiplier": "補幀倍數",
   "fg_multiplier_desc": "自動依遊戲幀率和螢幕更新率選擇 2× 到 4×。倍數越高，GPU 負載越大。",
   "fg_multiplier_direct_desc": "輸入幀率為自動、30 或 60 FPS，使用預設畫面比例並關閉 FSR 時，自動倍數優先使用 VA-API 硬解直連 2×。無法使用時依螢幕更新率選擇 2× 至 4×。",
-  "fg_vulkan_desc": "使用 LSFG 4.0 請匯入 Steam 組建 27515791 的 Lossless.dll（Vulkan 1.2 以上）。3.1 可匯入 lsfg-vk.dll（組建 24979361，Vulkan 1.2 以上）或經典版 Lossless.dll（Vulkan 1.3）。顯示卡檢查通過後會儲存本機副本。",
+  "fg_vulkan_desc": "4.0 使用 Steam 最新預設分支的 Lossless.dll。3.1 可選 lsfg-vk 分支的 lsfg-vk.dll 或經典版 Lossless.dll。檢查通過後儲存本機副本。",
   "fg_metal_desc": "選擇正版 Lossless.dll，應用程式會在本機保存副本並自動轉換。無需安裝其他工具。",
   "fg_metal_import": "匯入並啟用",
   "fg_metal_replace": "更換檔案",

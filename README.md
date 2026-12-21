@@ -50,9 +50,9 @@ See [build and test instructions](native/video/README.md). Intel Macs keep the o
 
 ## Vulkan DLL selection on Windows x64 and Linux
 
-For **LSFG 4.0**, select `steamapps/common/Lossless Scaling/Lossless.dll` from your Steam installation (verified build **27515791**). The bundled [LSFG4-VK](https://github.com/AreChen/LSFG4-VK) runtime checks the file by SHA-256 and uses Vulkan 1.2+ with robust buffer access, the Vulkan memory model and storage image support. No DLL or model resources are bundled. Reconnect and check for **LSFG 4.0** in the performance panel. Reimport after replacing a Linux copy. macOS Metal continues to require the classic 3.1 DLL.
+For **LSFG 4.0**, use the latest default Steam release. Right-click **Lossless Scaling → Manage → Browse local files** and choose `Lossless.dll`. For **3.1 Vulkan**, use `lsfg-vk.dll` from the `lsfg-vk` branch. Both require Vulkan 1.2 and additional GPU features. macOS Metal uses the classic 3.1 `Lossless.dll`.
 
-For **LSFG 3.1**, select your classic `Lossless.dll` or `lsfg-vk.dll` from Steam build 24979361. The latter requires Vulkan 1.2 or later, extended storage image formats and sufficient image descriptors. It always uses Vulkan, even if a previous setting selected Direct3D. If initialization fails, playback continues without generation. You can switch back by selecting the classic file. Reconnect after changing files.
+[Desktop LSFG guide · Choose a branch, import the DLL and verify frame generation](wiki/lsfg/README.md)
 
 ## Linux (experimental)
 

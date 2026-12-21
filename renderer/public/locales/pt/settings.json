@@ -8,7 +8,7 @@
   "fg_multiplier": "Multiplicador de quadros",
   "fg_multiplier_desc": "O modo automático escolhe de 2× a 4× conforme o FPS do jogo e a taxa de atualização da tela. Multiplicadores maiores exigem mais da GPU.",
   "fg_multiplier_direct_desc": "Com FPS de entrada automático, 30 ou 60, proporção padrão e FSR desativado, o modo automático prioriza 2× com decodificação direta por VA-API. Nos demais casos, escolhe de 2× a 4× conforme a taxa de atualização da tela.",
-  "fg_vulkan_desc": "Para LSFG 4.0, importe Lossless.dll da versão Steam 27515791 (Vulkan 1.2+). Para 3.1, use lsfg-vk.dll (versão 24979361, Vulkan 1.2+) ou o Lossless.dll clássico (Vulkan 1.3). Uma cópia local será salva após verificar a GPU.",
+  "fg_vulkan_desc": "Para 4.0, selecione Lossless.dll da versão padrão mais recente do Steam. Para 3.1, use lsfg-vk.dll do ramo lsfg-vk ou o Lossless.dll clássico. Uma cópia local é salva após a verificação.",
   "fg_metal_desc": "Selecione seu Lossless.dll. Uma cópia será salva e convertida neste Mac, sem ferramentas extras.",
   "fg_metal_import": "Importar e ativar",
   "fg_metal_replace": "Substituir arquivo",

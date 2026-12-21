@@ -8,7 +8,7 @@
   "fg_multiplier": "Frame multiplier",
   "fg_multiplier_desc": "Auto selects 2× to 4× based on game FPS and display refresh rate. Higher multipliers use more GPU power.",
   "fg_multiplier_direct_desc": "With automatic, 30 or 60 FPS input, the default aspect ratio and FSR off, Auto prefers 2× with direct VA-API decoding. Otherwise it selects 2× to 4× based on the display refresh rate.",
-  "fg_vulkan_desc": "Import Lossless.dll from Steam build 27515791 for LSFG 4.0 (Vulkan 1.2+). LSFG 3.1 accepts lsfg-vk.dll (build 24979361, Vulkan 1.2+) or classic Lossless.dll (Vulkan 1.3). A local copy is saved after GPU validation.",
+  "fg_vulkan_desc": "For 4.0, choose Lossless.dll from the latest default Steam release. For 3.1, use lsfg-vk.dll from the lsfg-vk branch or a classic Lossless.dll. A local copy is saved after validation.",
   "fg_metal_desc": "Choose your own Lossless.dll. A copy is saved and converted on this Mac. No extra tools required.",
   "fg_metal_import": "Import and enable",
   "fg_metal_replace": "Replace file",
