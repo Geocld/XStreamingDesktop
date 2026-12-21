@@ -1,3 +1,4 @@
+import { createDirectHud } from './directHud'
 import { spawn } from 'node:child_process'
 import { accessSync, constants, readdirSync } from 'node:fs'
 import { createInterface } from 'node:readline'
@@ -136,6 +137,7 @@ function startPresenter(path: string, dll: string, xid: number, factor: number, 
             arrivalMax = 0
         } catch { /* Ignore non-metric output. */ }
     })
+    const hud = createDirectHud(bytes => worker.stdin.write(bytes))
     send = ({ data, timestamp, key }) => {
         if (stopped || (waiting && !key)) return false
         waiting = false
@@ -146,7 +148,9 @@ function startPresenter(path: string, dll: string, xid: number, factor: number, 
         const now = performance.now()
         if (lastPacket) arrivalMax = Math.max(arrivalMax, now - lastPacket)
         lastPacket = now
-        const panel = document.querySelector('#performances, #performances-x')?.getBoundingClientRect()
+        const element = document.querySelector<HTMLElement>('#performances, #performances-x')
+        const panel = element?.getBoundingClientRect()
+        hud(element, panel)
         const menu = document.querySelector('#actionBar')?.getBoundingClientRect()
         const css = (value: number) => Math.min(65535, Math.ceil(value * window.devicePixelRatio))
         const mask = panel ? ((css(panel.right) << 16) | css(panel.bottom)) >>> 0 : 0

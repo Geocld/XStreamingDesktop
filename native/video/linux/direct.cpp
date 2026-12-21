@@ -12,6 +12,8 @@
 #include <drm_fourcc.h>
 #include "vulkan_dll.hpp"
 #include "nv12.h"
+#include "hud.h"
+#include <mutex>
 #include "cadence.hpp"
 #include "core/buffer.hpp"
 #include "core/semaphore.hpp"
@@ -149,6 +151,7 @@ struct Convert {
         VkDescriptorSetAllocateInfo ai{VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO,nullptr,pool,1,&layout};
         check(vkAllocateDescriptorSets(d,&ai,&set),"set");
         VkSamplerCreateInfo si{VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO};
+        si.minFilter=si.magFilter=VK_FILTER_LINEAR;
         check(vkCreateSampler(d,&si,nullptr,&sampler),"sampler");
         VkPushConstantRange range{compute,0,12};
         VkPipelineLayoutCreateInfo li{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO,nullptr,0,1,&layout,1,&range};
@@ -229,6 +232,78 @@ struct Convert {
     }
 };
 
+struct Panel {
+    uint32_t width{},height{};
+    std::vector<uint32_t> pixels;
+};
+
+// Share the converter's descriptor set between serial, fence-completed
+// submissions. Its next use always rebinds all four descriptors.
+struct Monitor {
+    Convert& convert;
+    VkDevice device;
+    VkPipeline pipeline{};
+    Core::Image image;
+    Core::Buffer pixels;
+    uint32_t width{},height{};
+    bool available=true;
+    explicit Monitor(Convert& c):convert(c),device(c.device) {}
+    ~Monitor(){vkDestroyPipeline(device,pipeline,nullptr);}
+    void update(const Core::Device& gpu,const Panel& panel) {
+        if(!available) return;
+        if(panel.pixels.empty()) { width=height=0; return; }
+        try {
+            if(!pipeline) {
+                VkShaderModule shader{};
+                VkShaderModuleCreateInfo sm{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO,nullptr,0,sizeof(hudSpv),hudSpv};
+                check(vkCreateShaderModule(device,&sm,nullptr,&shader),"monitor shader");
+                VkComputePipelineCreateInfo cp{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
+                cp.layout=convert.pipelineLayout;
+                cp.stage={VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO,nullptr,0,VK_SHADER_STAGE_COMPUTE_BIT,shader,"main"};
+                auto status=vkCreateComputePipelines(device,VK_NULL_HANDLE,1,&cp,nullptr,&pipeline);
+                vkDestroyShaderModule(device,shader,nullptr);
+                check(status,"monitor pipeline");
+            }
+            if(panel.width!=width || panel.height!=height) {
+                image=Core::Image(gpu,{panel.width,panel.height},VK_FORMAT_R8G8B8A8_UNORM,
+                                  VK_IMAGE_USAGE_STORAGE_BIT|VK_IMAGE_USAGE_TRANSFER_SRC_BIT);
+            }
+            pixels=Core::Buffer(gpu,panel.pixels.data(),panel.pixels.size()*4,VK_BUFFER_USAGE_STORAGE_BUFFER_BIT);
+            width=panel.width;
+            height=panel.height;
+        } catch(const std::exception& e) {
+            std::fprintf(stderr,"Monitor fallback: %s\n",e.what());
+            available=false;
+            width=height=0;
+        }
+    }
+    void record(VkCommandBuffer cmd,Core::Image& src,VkExtent2D extent) {
+        constexpr auto general=VK_IMAGE_LAYOUT_GENERAL;
+        barrier(cmd,src.handle(),src.getLayout(),general,VK_ACCESS_MEMORY_WRITE_BIT|VK_ACCESS_MEMORY_READ_BIT,VK_ACCESS_SHADER_READ_BIT);
+        barrier(cmd,image.handle(),VK_IMAGE_LAYOUT_UNDEFINED,general,0,VK_ACCESS_SHADER_WRITE_BIT);
+        VkDescriptorImageInfo video{convert.sampler,src.getView(),general}, out{VK_NULL_HANDLE,image.getView(),general};
+        VkDescriptorBufferInfo buffer{pixels.handle(),0,VK_WHOLE_SIZE};
+        VkWriteDescriptorSet writes[4]{};
+        for(uint32_t i=0;i<4;++i) {
+            auto& w=writes[i];
+            w.sType=VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET;
+            w.dstSet=convert.set;
+            w.dstBinding=i;
+            w.descriptorCount=1;
+            w.descriptorType=i<2 ? VK_DESCRIPTOR_TYPE_COMBINED_IMAGE_SAMPLER :
+                i==2 ? VK_DESCRIPTOR_TYPE_STORAGE_IMAGE : VK_DESCRIPTOR_TYPE_STORAGE_BUFFER;
+            if(i==3) w.pBufferInfo=&buffer;
+            else w.pImageInfo=i==2 ? &out : &video;
+        }
+        vkUpdateDescriptorSets(device,4,writes,0,nullptr);
+        vkCmdBindPipeline(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,pipeline);
+        vkCmdBindDescriptorSets(cmd,VK_PIPELINE_BIND_POINT_COMPUTE,convert.pipelineLayout,0,1,&convert.set,0,nullptr);
+        vkCmdPushConstants(cmd,convert.pipelineLayout,VK_SHADER_STAGE_COMPUTE_BIT,0,sizeof(extent),&extent);
+        vkCmdDispatch(cmd,(width+15)/16,(height+15)/16,1);
+        barrier(cmd,image.handle(),general,VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,VK_ACCESS_SHADER_WRITE_BIT,VK_ACCESS_TRANSFER_READ_BIT);
+    }
+};
+
 // An input-transparent child of the Electron X11 window. Chromium handles
 // controls and resumes video at the next keyframe if the presenter exits.
 struct Presenter {
@@ -243,9 +318,11 @@ struct Presenter {
     std::vector<VkImage> images;
     uint32_t capacity=1, extraImages=1;
     int left{}, top{};
+    Monitor hud;
+    uint64_t notice{},noticeShape{};
     uint32_t shape = ~0u, menuShape = ~0u;
-    Presenter(VkInstance ins, Vulkan& v, uint32_t xid) :
-        instance(ins), vk(v), device(v.device.handle()), parent(xid) {
+    Presenter(VkInstance ins, Vulkan& v, uint32_t xid, Convert& converter) :
+        instance(ins), vk(v), device(v.device.handle()), parent(xid), hud(converter) {
         x = xcb_connect(nullptr,nullptr);
         require(!xcb_connection_has_error(x), "X11 connection");
         const auto* shapeExtension=xcb_get_extension_data(x,&xcb_shape_id);
@@ -279,11 +356,18 @@ struct Presenter {
         const uint32_t bounds[]={uint32_t(left),uint32_t(top),w,h,XCB_STACK_MODE_ABOVE};
         xcb_configure_window(x,window,XCB_CONFIG_WINDOW_X|XCB_CONFIG_WINDOW_Y|XCB_CONFIG_WINDOW_WIDTH|
                              XCB_CONFIG_WINDOW_HEIGHT|XCB_CONFIG_WINDOW_STACK_MODE,bounds);
-        if (moved || shape != mask || menuShape != menu || extent.width != w || extent.height != h) {
+        if(hud.width && !left && !top && hud.width<=w && hud.height<=h) mask=0;
+        if (moved || notice!=noticeShape || shape != mask || menuShape != menu || extent.width != w || extent.height != h) {
             shape=mask;
             menuShape=menu;
             xcb_rectangle_t full{0,0,uint16_t(w),uint16_t(h)};
             xcb_shape_rectangles(x,XCB_SHAPE_SO_SET,XCB_SHAPE_SK_BOUNDING,0,window,0,0,1,&full);
+            noticeShape=notice;
+            if(notice) {
+                xcb_rectangle_t cut{int16_t((notice>>48)-left),int16_t(uint16_t(notice>>32)-top),
+                                    uint16_t(notice>>16),uint16_t(notice)};
+                xcb_shape_rectangles(x,XCB_SHAPE_SO_SUBTRACT,XCB_SHAPE_SK_BOUNDING,0,window,0,0,1,&cut);
+            }
             if (menu) {
                 xcb_rectangle_t cut{int16_t(w+left-(menu>>16)),int16_t(-top),uint16_t(menu>>16),uint16_t(menu)};
                 xcb_shape_rectangles(x,XCB_SHAPE_SO_SUBTRACT,XCB_SHAPE_SK_BOUNDING,0,window,0,0,1,&cut);
@@ -354,7 +438,9 @@ struct Presenter {
         Core::CommandBuffer cb(vk.device,vk.commandPool);
         cb.begin();
         auto cmd=cb.handle();
-        barrier(cmd,src.handle(),src.getLayout(),VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
+        const bool blend=hud.width && !shape && !left && !top && hud.width<=extent.width && hud.height<=extent.height;
+        if(blend) hud.record(cmd,src,extent);
+        barrier(cmd,src.handle(),blend ? VK_IMAGE_LAYOUT_GENERAL : src.getLayout(),VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,
                 VK_ACCESS_MEMORY_WRITE_BIT|VK_ACCESS_MEMORY_READ_BIT,VK_ACCESS_TRANSFER_READ_BIT);
         barrier(cmd,images[i],VK_IMAGE_LAYOUT_UNDEFINED,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,0,VK_ACCESS_TRANSFER_WRITE_BIT);
         VkImageBlit region{};
@@ -365,6 +451,13 @@ struct Presenter {
                        VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&region,VK_FILTER_LINEAR);
         barrier(cmd,src.handle(),VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,src.getLayout(),
                 VK_ACCESS_TRANSFER_READ_BIT,VK_ACCESS_MEMORY_READ_BIT|VK_ACCESS_MEMORY_WRITE_BIT);
+        if(blend) {
+            barrier(cmd,images[i],VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,
+                    VK_ACCESS_TRANSFER_WRITE_BIT,VK_ACCESS_TRANSFER_WRITE_BIT);
+            region.srcOffsets[1]=region.dstOffsets[1]={int(hud.width),int(hud.height),1};
+            vkCmdBlitImage(cmd,hud.image.handle(),VK_IMAGE_LAYOUT_TRANSFER_SRC_OPTIMAL,images[i],
+                           VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,1,&region,VK_FILTER_NEAREST);
+        }
         barrier(cmd,images[i],VK_IMAGE_LAYOUT_TRANSFER_DST_OPTIMAL,VK_IMAGE_LAYOUT_PRESENT_SRC_KHR,
                 VK_ACCESS_TRANSFER_WRITE_BIT,0);
         cb.end();
@@ -413,6 +506,9 @@ struct Feed {
     GstAppSrc* source;
     GstAppSink* sink;
     std::atomic_uint mask{}, menu{};
+    std::atomic<uint64_t> notice{};
+    std::mutex panelLock;
+    std::unique_ptr<Panel> panel;
     struct Gap {
         double last{};
         std::atomic<double> peak{};
@@ -476,7 +572,25 @@ struct Feed {
         Header h{};
         uint32_t previous=0;
         uint64_t ticks=0;
-        while (readAll(&h,sizeof(h)) && h.size && h.size<=4194304) {
+        while (readAll(&h,sizeof(h))) {
+            // UI changes use reserved lengths outside the 4 MiB AU limit.
+            // Neither record advances the RTP timeline or frame counters.
+            if(h.size==UINT32_MAX-1) {
+                notice=(uint64_t(h.mask)<<32)|h.menu;
+                continue;
+            }
+            if(h.size==UINT32_MAX) {
+                if(h.mask>8192 || h.menu>8192 || h.timestamp>393216*4 || h.timestamp!=h.mask*h.menu*4) break;
+                auto next=std::make_unique<Panel>();
+                next->width=h.mask;
+                next->height=h.menu;
+                next->pixels.resize(h.timestamp/4);
+                if(h.timestamp && !readAll(next->pixels.data(),h.timestamp)) break;
+                std::lock_guard lock(panelLock);
+                panel=std::move(next);
+                continue;
+            }
+            if(!h.size || h.size>4194304) break;
             mask=h.mask;
             menu=h.menu;
             if (gst_app_src_get_current_level_bytes(source)>4194304) break;
@@ -555,8 +669,8 @@ void directStream(Vulkan& vk,VkInstance instance,uint32_t parent,const XS::Kerne
     XS::Phase phase;
     Feed feed(fixed);
     std::jthread reader([&](std::stop_token stop){feed.push(stop);});
-    Presenter screen(instance,vk,parent);
     Convert convert(vk.device);
+    Presenter screen(instance,vk,parent,convert);
     std::unique_ptr<XS::Frames> ctx;
     VkExtent2D size{};
     uint64_t last=0;
@@ -675,6 +789,13 @@ void directStream(Vulkan& vk,VkInstance instance,uint32_t parent,const XS::Kerne
             visible=false;
             stats.last=0;
         }
+        std::unique_ptr<Panel> update;
+        {
+            std::lock_guard lock(feed.panelLock);
+            update=std::move(feed.panel);
+        }
+        if(update) screen.hud.update(vk.device,*update);
+        screen.notice=feed.notice.load();
         const auto resize=ms();
         screen.resize(size,feed.mask.load(),menu==UINT32_MAX ? 0 : menu,flush);
         stats.resizeMax=std::max(stats.resizeMax,ms()-resize);

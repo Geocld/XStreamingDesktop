@@ -53,8 +53,10 @@ else()
         find_program(GLSLANG glslangValidator REQUIRED)
         add_custom_command(OUTPUT nv12.h COMMAND ${GLSLANG} -V --vn convertSpv
             -o nv12.h "${CMAKE_CURRENT_SOURCE_DIR}/nv12.comp" DEPENDS nv12.comp)
+        add_custom_command(OUTPUT hud.h COMMAND ${GLSLANG} -V --vn hudSpv
+            -o hud.h "${CMAKE_CURRENT_SOURCE_DIR}/hud.comp" DEPENDS hud.comp)
         get_target_property(worker_sources lsfg-worker SOURCES)
-        add_executable(lsfg-dmabuf ${worker_sources} direct.cpp nv12.h)
+        add_executable(lsfg-dmabuf ${worker_sources} direct.cpp nv12.h hud.h)
         target_compile_features(lsfg-dmabuf PRIVATE cxx_std_20)
         target_compile_definitions(lsfg-dmabuf PRIVATE XS_DMABUF GST_USE_UNSTABLE_API)
         target_include_directories(lsfg-dmabuf PRIVATE ${CMAKE_CURRENT_BINARY_DIR}

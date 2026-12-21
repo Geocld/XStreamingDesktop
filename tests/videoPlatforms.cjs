@@ -86,7 +86,7 @@ async function check(platform, arch, scenario = 'auto') {
     },
     window: { addEventListener: noop, removeEventListener: noop },
     document: { documentElement: { dataset: {} }, body: {appendChild: el => { marker = el }}, querySelector: () => null, createElement: () => ({
-      dataset: {}, getContext: type => type === 'webgl2' ? gl : {}, addEventListener: noop, remove: noop,
+      dataset: {}, getContext: type => type === 'webgl2' ? gl : {scale: noop, fillRect: noop, getImageData: () => ({data: new Uint8Array(72)})}, addEventListener: noop, remove: noop,
     }) },
     requestAnimationFrame: () => 1, cancelAnimationFrame: noop,
   }
@@ -173,6 +173,38 @@ async function check(platform, arch, scenario = 'auto') {
         drawer = false
         assert.equal(video.compressedVideo(unit, 5, false), true)
         assert.equal(Buffer.concat(input).readUInt32LE(72), 0xffffffff)
+        // Both overlays share stdin with compressed packets. At 150% DPI,
+        // update only changed regions and never consume an RTP timestamp.
+        const panel = {
+          id: 'performances', textContent: '60 FPS',
+          getBoundingClientRect: () => ({width: 4, height: 2, right: 4, bottom: 2}),
+          querySelectorAll: () => [],
+        }
+        const notice = {getBoundingClientRect: () => ({left: 100, top: 60, width: 90, height: 30})}
+        context.document.querySelector = selector => selector.startsWith('#performances') ? panel :
+          selector.startsWith('.stream-notices') ? notice : null
+        input.length = 0
+        assert.equal(video.compressedVideo(unit, 6, false), true)
+        const overlays = Buffer.concat(input)
+        assert.equal(overlays.readUInt32LE(0), 0xfffffffe)
+        assert.equal(overlays.readUInt32LE(8), (150 << 16) | 90)
+        assert.equal(overlays.readUInt32LE(12), (135 << 16) | 45)
+        assert.equal(overlays.readUInt32LE(16), 0xffffffff)
+        assert.equal(overlays.readUInt32LE(20), 72)
+        assert.equal(overlays.readUInt32LE(108), 6)
+        input.length = 0
+        assert.equal(video.compressedVideo(unit, 7, false), true)
+        assert.equal(Buffer.concat(input).length, 20)
+        input.length = 0
+        context.document.querySelector = () => null
+        assert.equal(video.compressedVideo(unit, 8, false), true)
+        const clear = Buffer.concat(input)
+        assert.equal(clear.length, 52)
+        assert.equal(clear.readUInt32LE(0), 0xfffffffe)
+        assert.equal(clear.readUInt32LE(12), 0)
+        assert.equal(clear.readUInt32LE(16), 0xffffffff)
+        assert.equal(clear.readUInt32LE(20), 0)
+        assert.equal(clear.readUInt32LE(36), 8)
       }
       if (scenario === 'exit' || manual) {
         worker.emit('exit', 1)

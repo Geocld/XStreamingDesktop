@@ -1,0 +1,16 @@
+#version 450
+// Output only the small patch covered by the monitor. Neither the decoded
+// image nor any generated image is ever modified.
+layout(local_size_x=16, local_size_y=16) in;
+layout(binding=0) uniform sampler2D video;
+layout(binding=2, rgba8) writeonly uniform image2D patchImage;
+layout(binding=3, std430) readonly buffer Panel { uint pixels[]; };
+layout(push_constant) uniform Params { ivec2 extent; };
+void main() {
+    ivec2 p = ivec2(gl_GlobalInvocationID.xy);
+    ivec2 size = imageSize(patchImage);
+    if (any(greaterThanEqual(p, size))) return;
+    vec4 hud = unpackUnorm4x8(pixels[p.y * size.x + p.x]);
+    vec3 background = textureLod(video, (vec2(p) + .5) / vec2(extent), 0).rgb;
+    imageStore(patchImage, p, vec4(mix(background, hud.rgb, hud.a), 1.0));
+}
