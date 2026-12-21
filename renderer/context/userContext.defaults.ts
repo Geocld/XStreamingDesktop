@@ -6,6 +6,7 @@ export const defaultSettings = {
   frame_generation: 'off',
   frame_generation_fps: '30',
   metal_factor: '0',
+  lsfg_backend: 'auto',
   xhome_auto_connect_server_id: '',
   xhome_bitrate_mode: "Auto",
   xhome_bitrate: 20,

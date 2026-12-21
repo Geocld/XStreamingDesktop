@@ -2,7 +2,7 @@ import { Cadence } from './cadence'
 import { fragmentProgram } from './fsr'
 
 // Pack a 192 × 108 grid of luma samples into 96 × 54 RGBA pixels.
-// Independent of frame generation, this only measures the source cadence.
+// The Windows Vulkan worker can also reuse this upload for its RGBA input.
 const width = 96, height = 54
 const sample = `
 uniform sampler2D source;
@@ -15,7 +15,7 @@ void main() {
     color = vec4(luma(uv-d), luma(uv+d), luma(uv+vec2(d.x,-d.y)), luma(uv+vec2(-d.x,d.y)));
 }`
 
-export function createCadenceProbe() {
+export function createCadenceProbe(readback = false) {
     const canvas = document.createElement('canvas')
     canvas.width = width
     canvas.height = height
@@ -32,6 +32,7 @@ export function createCadenceProbe() {
     gl.bindFramebuffer(gl.FRAMEBUFFER, target)
     gl.framebufferRenderbuffer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.RENDERBUFFER, luma)
     const texture = gl.createTexture()
+    const source = readback ? gl.createFramebuffer() : null
     gl.bindTexture(gl.TEXTURE_2D, texture)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR)
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.LINEAR)
@@ -47,6 +48,7 @@ export function createCadenceProbe() {
     }
     gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null)
     let inputWidth = 0, inputHeight = 0
+    let readable = false
 
     function reset() {
         cadence.reset()
@@ -58,14 +60,35 @@ export function createCadenceProbe() {
 
     return {
         get detected() { return cadence.detected },
+        read(pixels: ArrayBuffer) {
+            if (!readable) return false
+            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, source)
+            gl.readPixels(0, 0, inputWidth, inputHeight, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(pixels))
+            gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target)
+            // On a driver error, use VideoFrame.copyTo for this frame and
+            // subsequent frames rather than publishing stale pixel data.
+            readable = gl.getError() === gl.NO_ERROR && !gl.isContextLost()
+            return readable
+        },
         reset,
-        observe(frame: VideoFrame, time: number) {
+        observe(frame: VideoFrame, time?: number) {
             if (gl.isContextLost()) throw new Error('Cadence probe context lost')
             if (inputWidth !== frame.visibleRect.width || inputHeight !== frame.visibleRect.height) {
                 reset()
                 inputWidth = frame.visibleRect.width
                 inputHeight = frame.visibleRect.height
                 gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, inputWidth, inputHeight, 0, gl.RGBA, gl.UNSIGNED_BYTE, null)
+                if (source) {
+                    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, source)
+                    gl.framebufferTexture2D(gl.READ_FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, texture, 0)
+                    readable = gl.checkFramebufferStatus(gl.READ_FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE
+                    gl.bindFramebuffer(gl.READ_FRAMEBUFFER, target)
+                }
+            }
+            if (time === undefined) {
+                // Fixed FPS only needs the source texture, no luma sampling.
+                if (readable) gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, frame)
+                return
             }
             // Poll without blocking. Skip a sample if every transfer is still pending.
             while (transfers[0].fence) {
@@ -82,8 +105,9 @@ export function createCadenceProbe() {
                 transfers.push(transfers.shift())
             }
             const next = transfers.find(item => !item.fence)
-            if (!next) return
+            if (!next && !readable) return
             gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, gl.RGBA, gl.UNSIGNED_BYTE, frame)
+            if (!next) return
             gl.drawArrays(gl.TRIANGLES, 0, 3)
             gl.bindBuffer(gl.PIXEL_PACK_BUFFER, next.buffer)
             gl.readPixels(0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, 0)
@@ -96,6 +120,7 @@ export function createCadenceProbe() {
             reset()
             transfers.forEach(t => gl.deleteBuffer(t.buffer))
             gl.deleteFramebuffer(target)
+            gl.deleteFramebuffer(source)
             gl.deleteRenderbuffer(luma)
             gl.deleteTexture(texture)
             gl.deleteProgram(program)

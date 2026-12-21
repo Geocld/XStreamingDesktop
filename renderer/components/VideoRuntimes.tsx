@@ -3,24 +3,27 @@ import { Button, Card, CardBody, addToast } from "@heroui/react";
 import { useTranslation } from "next-i18next";
 import type { Engine, RuntimeInfo } from "../../main/videoRuntimes";
 
-function RuntimeRow({ engine, label }: { engine: Engine, label: string }) {
+type LsfgProps = { onVulkanDll?: (value: boolean) => void }
+
+function RuntimeRow({ engine, label, onVulkanDll }: { engine: Engine, label: string } & LsfgProps) {
   const { t } = useTranslation("settings");
   const [info, setInfo] = useState<RuntimeInfo>();
   const [busy, setBusy] = useState(false);
-  const files = engine === "lsfg" ? "Lossless.dll" : "libxess_fg.dll + libxell.dll";
+  const files = engine === "lsfg" ? "Lossless.dll / lsfg-vk.dll" : "libxess_fg.dll + libxell.dll";
 
   const update = useCallback(async (action: "check" | "choose" | "reset") => {
     setBusy(true);
     try {
       const result = await window.videoEffects.runtime(action, engine);
       setInfo(result);
+      onVulkanDll?.(/lsfg-vk\.dll$/i.test(result.path));
       if (result.rejected) addToast({ title: t("runtime_rejected", { files }), color: "warning" });
     } catch {
       addToast({ title: t("runtime_error"), color: "warning" });
     } finally {
       setBusy(false);
     }
-  }, [engine, files, t]);
+  }, [engine, files, t, onVulkanDll]);
 
   useEffect(() => { void update("check"); }, [update]);
 
@@ -49,7 +52,7 @@ function RuntimeRow({ engine, label }: { engine: Engine, label: string }) {
   );
 }
 
-export default function VideoRuntimes() {
+export default function VideoRuntimes({ onVulkanDll }: LsfgProps) {
   const { t } = useTranslation("settings");
   return (
     <Card>
@@ -58,7 +61,7 @@ export default function VideoRuntimes() {
           <summary tabIndex={0} className="cursor-pointer font-semibold">{t("runtime_title")}</summary>
           <div className="mt-4">
             <RuntimeRow engine="intel" label="Intel XeFG 2×" />
-            <RuntimeRow engine="lsfg" label="Lossless Scaling · LSFG 2×" />
+            <RuntimeRow engine="lsfg" onVulkanDll={onVulkanDll} label="Lossless Scaling · LSFG 3.1" />
             <RuntimeRow engine="cuda" label="CUDA XeMFG 2× / 4× / 6×" />
           </div>
         </details>

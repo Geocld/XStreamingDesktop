@@ -54,6 +54,9 @@ win:
       filter:
         - build/Release/effects.node
         - build/Release/video-worker.exe
+        - build/Release/lsfg-worker.exe
+        - build/Release/LICENSE-volk
+        - build/Release/LICENSE-Vulkan-Headers
         - LICENSE-lsfg-vk.md
         - LICENSE-OpenPlayer
         - build/intel/libxell.dll
@@ -72,6 +75,13 @@ nsis:
 
 # Linux configuration
 linux:
+  extraResources:
+    - from: native/video
+      to: video
+      filter:
+        - build/linux/lsfg-worker
+        - build/linux/lsfg-dmabuf
+        - build/linux/LICENSE-*
   category: Game
   target:
     - "AppImage"

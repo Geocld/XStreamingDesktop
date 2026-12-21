@@ -46,7 +46,15 @@ Auto uses the display refresh rate at stream startup and the current game FPS. F
 
 The app includes [lsfg-metal](https://github.com/MaximKotliar/lsfg-metal) and [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross). The DLL and its shaders stay on your Mac.
 
-See [build and test instructions](native/video/README.md). Intel Macs and Linux keep the original playback and FSR options.
+See [build and test instructions](native/video/README.md). Intel Macs keep the original playback and FSR options.
+
+## Vulkan DLL selection on Windows x64 and Linux
+
+Select either your classic `Lossless.dll` or `lsfg-vk.dll` from Steam build 24979361. Both use LSFG 3.1. The new file requires Vulkan 1.2 or later, extended storage image formats and sufficient image descriptors. It always uses Vulkan, even if a previous setting selected Direct3D. If initialization fails, playback continues without generation. You can switch back by selecting the classic file. Reconnect after changing files.
+
+## Linux (experimental)
+
+The Linux AppImage and deb builds include a standalone Vulkan worker based on the [MIT version of lsfg-vk](https://github.com/PancakeTAS/lsfg-vk/tree/ff1a0f72a7d6d08b84d58b7b4dc5f05c9f904f98/framegen). Select **Video enhancements → Import and enable** and choose either supported DLL. A private copy stays on your machine. No system Vulkan layer or Electron Vulkan switch is needed. The classic file requires a Vulkan 1.3 GPU with robustness2 null descriptors and a working driver. Auto, 2×, 3× and 4× are available. Frame transfers can limit performance at high resolutions. The Flatpak build in this repository also includes the Vulkan workers.
 
 ## Windows video effects
 
@@ -54,13 +62,13 @@ Open **Settings → Video enhancements** to select a frame generator and the gam
 
 Expand **Frame generation runtimes** to see detected files and locations. Choose a file for Lossless Scaling or a folder containing both DLLs for Intel or CUDA. The picker checks XeFG hashes before saving. Restore auto-detection to remove an override. Reconnect to apply changes.
 
-- **LSFG 2×** uses Direct3D 11 and your Steam installation of Lossless Scaling (tested with 3.2.2). Choose `Lossless.dll` or override the file with `XSTREAMING_LSFG_DLL`.
+- **LSFG 3.1** uses either supported Steam DLL or the file specified by `XSTREAMING_LSFG_DLL`. With the classic file, Auto tries Vulkan 1.3 with robustness2 null descriptors and falls back to Direct3D 11 (2×). Vulkan supports 2×, 3×, 4× and automatic selection based on the game rate and display refresh. The Electron Vulkan switch is independent.
 - **Intel XeFG 2×** uses the original Intel `libxess_fg.dll` 1.3.1.78 and `libxell.dll` 1.3.2.10 with a compatible Direct3D 12 GPU. Set `XSTREAMING_INTEL_XEFG_DIR` to the folder containing the pair. The player also checks `%APPDATA%\xstreaming\video-runtimes\xefg` and the Win64 folder of ARC Raiders in Steam libraries. Only the tested binary pair is accepted.
 - **CUDA XeMFG 2×, 4× and 6×** require an NVIDIA GPU, Direct3D 12 and the [OpenPlayer CUDA runtime pair](https://github.com/AreChen/OpenPlayer/blob/main/docs/plugins/native-sdk.md#cuda-xemfg-frame-generation-on-windows-x64) in `%APPDATA%\dev.openplayer.app\storage\video-runtimes\xefg`. Override the folder with `XSTREAMING_XEFG_DIR`.
 
 Windows x64 packages include the original Intel pair from [XeSS 3.0.2](https://github.com/intel/xess/tree/v3.0.2), its [license](https://github.com/intel/xess/blob/v3.0.2/LICENSE.txt) and third-party notices under `resources/video/build/intel`. The packaging hook downloads and verifies the four files. Offline builders can prepopulate `native/video/build/intel` with these files after compiling the worker. FSR shaders are included. Supply your own CUDA or Lossless Scaling files for those modes.
 
-A dedicated `video-worker.exe` runs the selected engine. Generation resumes when video returns after a loading screen. The player retries a stalled or crashed worker, keeps the original video visible on repeated failures and records diagnostics in `video-errors.log` in the application data directory.
+A dedicated `lsfg-worker.exe` (Vulkan) or `video-worker.exe` (Direct3D) runs the selected engine. Generation resumes when video returns after a loading screen. The player retries a stalled or crashed worker, keeps the original video visible on repeated failures and records diagnostics in `video-errors.log` in the application data directory.
 
 The overlay reports the incoming WebRTC frame rate, sampled input, completed output including originals, and canvas draws per second. A 60 FPS stream carrying a 30 FPS game can show roughly 30 → 120 → 60 at 4× on a 60 Hz display. Sampling follows your setting and cannot measure the game's internal render rate. Canvas draws are an application measurement. Display hardware and the compositor can drop additional frames. Interpolation can add latency and motion artifacts.
 

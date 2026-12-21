@@ -2,10 +2,28 @@
 
 Build on Windows x64 with Node 22.18, Python, Visual Studio C++ build tools and the Windows SDK. Run the commands from the repository root after installing dependencies. The native tests require a GPU and locally installed runtime files listed in the project README.
 
-- `npm run build:video` builds the N-API bridge and its separate worker. Use `npm run build -- --no-pack` to build the Electron preload and renderer as well.
+- `npm run build:video` builds the N-API bridge and both Windows workers. Install CMake and Git alongside the C++20 toolchain. The build uses Windows curl and tar to fetch SHA-256-pinned Vulkan-Headers and the same MIT lsfg-vk source as Linux. No Vulkan SDK is needed. Set `XSTREAMING_SKIP_VULKAN=1` for a Direct3D-only build. Use `npm run build -- --no-pack` to build the Electron preload and renderer as well.
+- `node native/video/test.cjs vulkan` compares D3D11 2× and Vulkan 2×/3×/4× at 720p, 1080p and 1440p. It checks resets, motion, phase order and output counts, then reports the Vulkan adapter and warm request timings including shared-memory copies.
 - `node tests/streamDimensions.cjs` runs the real player handshake against an in-memory channel. It checks that 1440p is requested once and that 1080p and HQ retain their existing requests.
 - `node native/video/test.cjs lsfg` verifies midpoint positions and resets at 720p and 1080p.
 - `node native/video/test.cjs xe` checks intermediate positions for the three CUDA multipliers. Use `node native/video/test.cjs intel` with `XSTREAMING_INTEL_XEFG_DIR` set to test Intel 2× separately.
+
+## Choosing a Vulkan runtime
+
+On Windows x64 and Linux, set `XSTREAMING_LSFG_DLL` to one local file per test.
+
+| File | Requirements and behavior |
+| --- | --- |
+| `Lossless.dll` | Original MIT backend, Vulkan 1.3 and robustness2 null descriptors. Windows Auto can retry with D3D11. This is also the file used by macOS Metal. |
+| `lsfg-vk.dll` | Steam build 24979361, 2,143,232 bytes, SHA-256 `d22b2d3f77b31fb7926a08dec2a118c6e83ba6e772fe0f16476abf986c865804`. Vulkan 1.2+, extended storage image formats, at least 111 sampled images and 111 storage images per stage and descriptor set, and 226 resources per stage. |
+
+The “Vulkan 2.0” overlay identifies the second DLL interface. Both paths run the LSFG 3.1 model. The desktop implementation in `linux/vulkan_dll.cpp` uses the interface and pass ordering documented by [AreChen's Android implementation](https://github.com/AreChen/XStreaming/commit/6eeea79ca24c70651915f05cb8f2e94f76736841). It uses the pinned MIT PE resource reader, Vulkan device and command buffers. The picker checks the new file's hash and the worker authenticates its own buffer before parsing RCDATA. Never package the DLL or exported shaders.
+
+Windows keeps the selected path. If both files are found in the same Steam directory, automatic discovery prefers the classic file. Linux imports each file under its original name. Selecting the new file forces Vulkan even when a prior Windows setting selected D3D11. If the worker cannot start, the app keeps normal video. Select the classic file to switch back. No changes to Steam branches are required.
+
+The new path stores two source frames on the GPU and extracts features once per input. It writes each intermediate directly to a separate result texture. The first frame and resets update history without interpolation. Linux shared-memory request 2 indicates a reset. The new optional `--framed` pipe mode uses the same request byte before the source pixels and preserves the original raw pipe mode for legacy clients. Direct VA-API playback supports 2×, 3× and 4× with the same 50 ms gap guard. Set `XS_LSFG_FP32=1` for an FP32 test.
+
+For Windows, `node native/video/test.cjs vulkan` skips D3D11 performance tests for the new file and checks rejection by the D3D11 worker. For loopback, set `EXPECT_BACKEND` to `Vulkan 2.0` for the new file or `Vulkan` for classic. For Linux run `node tests/vulkan.cjs` with each file and repeat with `XS_LSFG_PIPE=1`.
 
 ## Electron loopback
 
@@ -19,13 +37,21 @@ $env:MOTION = '1'
 node node_modules/electron/cli.js native/video/smoke.cjs
 ```
 
-Set `MODES` to a comma-separated list from `lsfg,intel2,xe2,xe4,xe6`. Set `PAUSE=1` to simulate a loading screen. The loopback uses H.264 if available. Set `VULKAN=1` to test the Vulkan path.
+Set `MODES` to a comma-separated list from `lsfg,intel2,xe2,xe4,xe6`. Set `PAUSE=1` to simulate a loading screen. The loopback uses H.264 if available. `VULKAN=1` changes Chromium rendering only.
+
+For Windows LSFG, set `MODES=lsfg`, `LSFG_BACKEND=auto|vulkan|d3d11` and `LSFG_FACTOR=0|2|3|4`. Use `EXPECT_BACKEND=Vulkan` or `D3D11` together with `EXPECT_FACTOR` to assert the active backend. With 30 FPS input, `REFRESH_HZ=90` and automatic selection, expect Vulkan 3×. With the classic file, Auto retries an active worker once and switches to D3D11 2× if Vulkan initialization or repeated processing fails. Explicit Vulkan mode retains original playback on repeated failure.
+
+The Windows Vulkan worker shares the Linux compute code. It uses the Windows shared-memory channel and retains intermediate frames that would be skipped by the display on the GPU. For example, 30 FPS at 4× on a 60 Hz screen generates three intermediates but only reads back the midpoint. This is not a zero-copy path. The display counter measures canvas draws.
 
 ## Automatic cadence
 
 Run `node tests/cadence.cjs` for the detector tests. Set `AUTO=1` in the loopback to detect 30 or 60 FPS from asynchronous luma samples (20,736 bytes per decoded frame). Use `CHANGE=1` with automatic detection to check 30 → 60 → 30, or use `SOURCE=60` alone with automatic detection for a constant 60 FPS source. Static scenes hold the last estimate. Before the first estimate the sampler runs at 30 FPS.
 
 Set `FSR=1` to include FSR in all modes. To compare against a previous build, set `BASELINE` to the path of its extracted preload.js and select a mode supported by that build. The motion test estimates frame age from block position at canvas capture. The result includes local encoding, transport, decoding and capture time. It cannot measure controller latency or physical display refresh.
+
+Set `DURATION=15100` for a longer sample. The smoke test reports playback averages over roughly one-second intervals, the lowest interval draw rate, and WebRTC encoder/decoder statistics. It freezes these metrics before the optional two-second `MOTION=1` capture. Capture adds GPU work and reports its own `motionStats.captureRates`. The motion check reads the luma plane directly when available.
+
+For troubleshooting, set `XS_PROFILE=1` before launching Electron. The preload logs per-interval P50/P95 milliseconds for cadence/texture submission, RGBA readback, the worker round trip, canvas draw submission and the interval between draws. Submission timings measure renderer wall time and do not measure GPU execution. The last three values are accepted, produced and drawn frame counts for that interval.
 
 The XeFG integration uses video frames, flat depth and zero game motion vectors. Motion quality depends on the runtime and scene. A successful local loopback does not establish which codecs a remote Xbox will send.
 
@@ -45,3 +71,56 @@ XSTREAMING_LSFG_DLL="/path/to/Lossless.dll" HEIGHT=1440 LOOPBACK=1 AUTO=1 MOTION
 Use `FSR=0` to test without upscaling. Set `METAL_FACTOR=4 EXPECT_FACTOR=4` to check manual 4×, or `REFRESH_HZ=90 EXPECT_FACTOR=3` to simulate automatic selection on a 90 Hz screen with 30 FPS input. This changes the test input only. Physical refresh still limits presentation.
 
 The macOS adapter waits for Metal to finish each frame in the renderer. GPU readback and processing time can affect responsiveness. Test in-game on the target Mac.
+
+## Linux Vulkan worker (experimental)
+
+Install a C++20 compiler, CMake, Make, curl, patch, OpenSSL and Vulkan development headers (Debian/Ubuntu: `build-essential cmake curl patch libvulkan-dev libssl-dev`). Run `npm run build:vulkan` before development. The Linux prebuild also runs it for AppImage and deb. A build without the binary hides the new controls.
+
+The source archive is pinned by commit and SHA-256 to [ff1a0f7](https://github.com/PancakeTAS/lsfg-vk/tree/ff1a0f72a7d6d08b84d58b7b4dc5f05c9f904f98). Only the MIT framegen 3.1 core, DLL resource reader and volk are used. The patch replaces external swapchain images with local transfer images, exposes staging memory and fixes handle cleanup in per-frame allocations. The worker performs Vulkan compute and returns the intermediate frames in order. The original frame stays in the preload. No system-wide layer is installed.
+
+Linux shares a private, immediately unlinked `/dev/shm` file with the worker on fd 3. One request byte starts processing and the response byte gives the number of completed images. The worker reuses the input area for the results. This still copies pixels between the preload, tmpfs and Vulkan staging memory. If tmpfs is unavailable or too small, the preload uses the original stdin/stdout pixel transport. Use `XS_LSFG_PIPE=1` to test that path.
+
+On a GPU with limited compute throughput, try `XS_LSFG_FLOW=75` or `XS_LSFG_FLOW=50` to reduce the width and height of the motion estimation grid. The default is full scale. Source and generated frames keep their original dimensions. Check moving edges for artifacts before choosing a lower setting. The fixed 30 FPS Linux sampler uses media time and allows up to one previous set of phases to remain queued when a new set arrives.
+
+- Run `node tests/vulkan.cjs` on Node 22.18+ to check worker failure handling. Set `XSTREAMING_LSFG_DLL` to either supported DLL to also test import rollback, motion at 2×/3×/4× and reset. Never commit or upload the DLL or extracted shaders.
+- For headless correctness tests only, set `XS_TEST_SOFTWARE_VK=1` to allow Mesa lavapipe. Software rendering cannot verify real-time throughput. Normal builds reject CPU devices.
+- On a Vulkan 1.3 GPU, after building the preload, run `HEIGHT=720 LOOPBACK=1 AUTO=1 MOTION=1 LSFG_FACTOR=2 EXPECT_FACTOR=2 node node_modules/electron/cli.js native/video/smoke.cjs` with the same DLL environment variable. Repeat with 3 and 4 and check actual display rate separately from output rate.
+
+### Flatpak
+
+From a Linux checkout with Git, GNU tar, Flatpak, flatpak-builder, elfutils, flatpak-node-generator and a user Flathub remote, run:
+
+```sh
+bash flatpak/build_bundle_manually.sh
+flatpak install --user ./dist/flatpak/XStreamingDesktop.flatpak
+flatpak run io.github.Geocld.XStreamingDesktop
+```
+
+The script stages tracked files and their current edits. To reuse a generated dependency manifest matching `yarn.lock`, set `YARN_SOURCES` to its path. The builder fetches sources before the offline build. The manifest pins the MIT lsfg-vk archive and requires both the regular Vulkan worker and the DMA-BUF presenter, plus their license files. When updating the separate Flathub manifest, keep its release tag and commit source, update them to a release containing this code and carry over the archive source and build commands.
+
+Import your own `Lossless.dll` with the app's file picker. No host Steam directory access is required. Check the decoder **inside** the installed sandbox:
+
+```sh
+flatpak run --command=sh io.github.Geocld.XStreamingDesktop -c \
+  'gst-inspect-1.0 h264parse >/dev/null && gst-inspect-1.0 vah264dec >/dev/null'
+```
+
+This checks plugin availability only. Confirm actual presentation with the overlay described below. To compare against Chromium decoding, launch once with `flatpak run --env=XS_DMABUF=0 io.github.Geocld.XStreamingDesktop`.
+
+### Automatic VA-API and DMA-BUF presentation
+
+Linux release builds include the VA presenter alongside the normal worker. Local builds detect glslangValidator, pkg-config and development packages for GStreamer VA 1.24+, GStreamer app and video, libva, libdrm, XCB and XCB Shape. When dependencies are missing, only the normal worker is built. Set `XS_DMABUF=ON` at build time to require the presenter or `XS_DMABUF=OFF` to omit it. At runtime check that `gst-inspect-1.0 vah264dec` and `gst-inspect-1.0 h264parse` work on the target.
+
+Importing the DLL preserves the source FPS setting. With LSFG enabled, the app automatically tries native VA-API decoding for H.264 under X11 or XWayland with the default aspect ratio, fixed 30 FPS, Auto or a fixed multiplier (2×, 3× or 4×), FSR off and forced software decoding off. Auto tries direct 2× even on high-refresh displays. If the probe fails, Chromium resumes decoding and Auto selects the multiplier from the refresh rate. Automatic source FPS detection and 60 FPS input keep Chromium decoding. Manual 3× and 4× request 90 and 120 presentations per second. The GPU, compositor and display can each limit the result. Set `XS_DMABUF=0` at launch to opt out.
+
+The hardware must support VA NV12 export as separate DRM PRIME layers and Vulkan import with the same format modifier, foreign queue ownership and XCB presentation. This path has been tested on a single AMD GPU. Native Wayland and multi-GPU selection are unsupported.
+
+The native probe receives the complete stream from the first keyframe. Chromium also receives each keyframe to maintain WebRTC decode feedback, but skips the intervening delta frames. On the Ally, withholding all frames caused recurring H.264 reference gaps during camera pans. Forwarding just the first keyframe and then starving Chromium could stall reception. The app reports the native path as active only after the worker presents a real interpolated frame and an original frame. Audio and data channels stay connected. The VA decoder exports its surfaces directly to Vulkan. The compute shader converts NV12 into the LSFG input image and the presenter blits generated and original frames to an input-transparent child window. Decoded pixels never travel through a CPU buffer on this path. Compressed packets still cross the preload and process boundary. GPU conversion and presentation still write images.
+
+Check for `VA-API · Vulkan` followed by the optional DLL version and the active multiplier in the overlay. The stream rate comes from VA output and dropped frames count selected samples lost from the bounded queue. If a sampled frame is lost, timestamps fail to advance, or the interval exceeds 50 ms at 30 FPS, the presenter displays only the latest original and restarts its display clock. The GPU still advances LSFG history. The `gaps` count records these skipped intermediate frames. Decode time is unavailable. Display counts successful Vulkan presentation requests and cannot measure physical scanout. Chromium decoded-frame counters should increase only at the keyframe rate during native playback. The right-hand menu uses a cut-out so video continues updating behind the controls. Other modal dialogs temporarily hide the child window.
+
+Stop just the `lsfg-dmabuf` child to test recovery. After confirmed presentation, the app tries one restart from a fresh keyframe on the same connection. If the initial probe fails or the replacement exits, Chromium resumes full decoding at a keyframe and requests one if needed. A short blank interval is possible during startup or recovery. The normal Vulkan worker handles interpolation if available. With no compatible Vulkan device the original stream keeps playing.
+
+For stalls, inspect the `direct` object in the performance marker's `data-rates` JSON. Each report spans roughly one second. Compare the longest compressed delivery, worker input and VA output intervals (`arrivalMax`, `pipeGap`, `vaGap`) with the longest sink wait, window update, conversion, generation and presentation calls (`waitMax`, `resizeMax`, `convertMax`, `workMax`, `presentMax`). All are in milliseconds. These maxima can belong to different frames. The `late` count covers presentation intervals above 25 ms.
+
+Run `node tests/videoPlatforms.cjs` after building the preload to check platform gating with simulated platform values and stub native addons. Run `node tests/metalFrames.cjs` for multiplier and phase selection. The macOS integration suite in `tests/metal.cjs` requires Apple Silicon and the real Metal runtime.

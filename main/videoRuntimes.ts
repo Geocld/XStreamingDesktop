@@ -1,10 +1,12 @@
 import { createHash } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { readFile, stat } from 'node:fs/promises'
-import { basename, join } from 'node:path'
+import { join } from 'node:path'
+import { validateLsfg } from './lsfgFile.js'
 
 export type Engine = 'lsfg' | 'intel' | 'cuda'
 export type RuntimeInfo = {
+    xid?: number
     path: string, custom: boolean, status: 'missing' | 'ready' | 'invalid', rejected?: boolean, refreshHz?: number
 }
 
@@ -30,8 +32,10 @@ export function defaultRuntime(key: Engine, resources: string) {
     for (const root of libraries) {
         const games = join(root, 'steamapps', 'common')
         if (key === 'lsfg') {
-            const dll = join(games, 'Lossless Scaling', 'Lossless.dll')
-            if (existsSync(dll)) return dll
+            for (const name of ['Lossless.dll', 'lsfg-vk.dll']) {
+                const dll = join(games, 'Lossless Scaling', name)
+                if (existsSync(dll)) return dll
+            }
         } else {
             const dir = join(games, 'Arc Raiders', 'PioneerGame', 'Binaries', 'Win64')
             if (existsSync(join(dir, 'libxess_fg.dll')) && existsSync(join(dir, 'libxell.dll'))) return dir
@@ -44,12 +48,7 @@ export async function inspectRuntime(key: Engine, path: string): Promise<Runtime
     if (!path) return 'missing'
     if (path.length >= 1024) return 'invalid'
     try {
-        if (key === 'lsfg') {
-            if (basename(path).toLowerCase() !== 'lossless.dll') return 'invalid'
-            const info = await stat(path)
-            // The worker loads only shader resources and checks their format.
-            return info.isFile() && info.size > 0 ? 'ready' : 'invalid'
-        }
+        if (key === 'lsfg') return await validateLsfg(path, true)
         const check = async (file: string, size: number, hash: string) => {
             const fullPath = join(path, file)
             if ((await stat(fullPath)).size !== size) return false

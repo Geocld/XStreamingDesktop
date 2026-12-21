@@ -42,7 +42,11 @@ XStreaming 是一款开源的 Xbox/云游戏串流移动端客户端，借鉴了
 
 自动模式根据串流开始时所在屏幕的刷新率和当前游戏帧率选择倍数。以 30 FPS 游戏为例，60 Hz 屏幕用 2×，90 Hz 用 3×，120 Hz 及以上用 4×。也可以手动选 2×、3× 或 4×。倍数越高，GPU 负载越大，实际绘制帧数可能低于生成帧数。
 
-应用内置 [lsfg-metal](https://github.com/MaximKotliar/lsfg-metal) 和 [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross)。DLL 和转换后的着色器只保存在本机。Intel Mac 和 Linux 保留原有播放与 FSR 功能。详见[构建和测试说明](native/video/README.md)。
+Mac 版内置 [lsfg-metal](https://github.com/MaximKotliar/lsfg-metal) 和 [SPIRV-Cross](https://github.com/KhronosGroup/SPIRV-Cross)。DLL 和转换后的着色器只保存在本机。Intel Mac 保留原有播放与 FSR 功能。详见[构建和测试说明](native/video/README.md)。
+
+## Linux（实验性）
+
+AppImage、deb 和本仓库的 Flatpak 版使用 [lsfg-vk 的 MIT 版本](https://github.com/PancakeTAS/lsfg-vk/tree/ff1a0f72a7d6d08b84d58b7b4dc5f05c9f904f98/framegen) 在独立进程中插帧。打开「画质增强 → 导入并开启」，选择正版 `Lossless.dll` 或 `lsfg-vk.dll`，应用会在本机保存副本。支持自动、2×、3× 和 4×。旧版需要支持 Vulkan 1.3 和 robustness2 空描述符的显卡与驱动，无需安装 Vulkan 层或开启 Electron 的 Vulkan 选项。高分辨率下，进程间传输画面可能影响性能。
 
 ## Windows 帧生成与超分辨率
 
@@ -52,7 +56,7 @@ XStreaming 是一款开源的 Xbox/云游戏串流移动端客户端，借鉴了
 
 | 方式 | 依赖 | 默认读取位置 |
 | --- | --- | --- |
-| LSFG 2× | Direct3D 11 和本机安装的 Lossless Scaling，已测试 3.2.2 | `%ProgramFiles(x86)%\Steam\steamapps\common\Lossless Scaling\Lossless.dll` |
+| LSFG 3.1 | 正版 Lossless Scaling，旧版支持 Vulkan 1.3 或 Direct3D 11，新版仅支持 Vulkan | `%ProgramFiles(x86)%\Steam\steamapps\common\Lossless Scaling\Lossless.dll` 或同目录的 `lsfg-vk.dll` |
 | Intel XeFG 2× | 兼容 Direct3D 12 的显卡，原版 `libxess_fg.dll` 1.3.1.78 和 `libxell.dll` 1.3.2.10 | Windows x64 包已内置 Intel 原版，可用 `XSTREAMING_INTEL_XEFG_DIR` 指定其他目录 |
 | CUDA XeMFG 2×、4×、6× | NVIDIA 显卡、Direct3D 12 和 [OpenPlayer 支持的 CUDA 运行库](https://github.com/AreChen/OpenPlayer/blob/main/docs/plugins/native-sdk.md#cuda-xemfg-frame-generation-on-windows-x64) | `%APPDATA%\dev.openplayer.app\storage\video-runtimes\xefg` 下的 `libxess_fg.dll` 和 `libxell.dll` |
 
@@ -64,7 +68,11 @@ XStreaming 是一款开源的 Xbox/云游戏串流移动端客户端，借鉴了
 
 主机串流时，先在 Xbox Series X|S 的「设置 → 常规 → 电视和显示选项」中选择 1440p 或 4K UHD，再重新连接。若面板同时显示「请求 1440p」和「分辨率 1920 × 1080」，说明当前收到的是 1080p，开启 FSR 不会改变接收分辨率。
 
-插帧在独立进程 `video-worker.exe` 中运行。游戏加载时若视频中断，播放器会暂时显示原视频，有新画面时自动恢复插帧。进程异常退出或超时会触发重试，短时间内反复失败则保留原视频。可在应用数据目录的 `video-errors.log` 中查看记录。
+Windows x64 和 Linux 均支持 Steam 构建 24979361 的 `lsfg-vk.dll`。新版需要 Vulkan 1.2 及以上、扩展存储图像格式和足够的图像描述符。两版均使用 LSFG 3.1 模型。新版只走 Vulkan，失败时恢复普通串流。切换文件后请重新连接。
+
+旧版 LSFG 后端默认优先使用 Vulkan（`lsfg-worker.exe`），不可用时回退到 Direct3D 11（`video-worker.exe`，仅 2×）。Vulkan 支持 2×、3×、4×，也可以根据游戏帧率和显示器刷新率自动选择倍数。无需开启 Electron 的 Vulkan 选项。性能面板显示实际使用的后端、倍数、采样、生成和绘制帧率。
+
+游戏加载时若视频中断，播放器会暂时显示原视频，有新画面时自动恢复插帧。进程异常退出或超时会触发重试，短时间内反复失败则保留原视频。可在应用数据目录的 `video-errors.log` 中查看记录。
 
 两种 XeFG 模式都只加载经过哈希校验的指定版本。
 
