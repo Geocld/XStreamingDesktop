@@ -32,9 +32,9 @@ unpack('AreChen/LSFG4-VK', 'a99dd2faa08751df7bf56b4657cbdeedb8dfc9ef',
 unpack('KhronosGroup/Vulkan-Headers', 'refs/tags/v1.4.321',
   '7c1874f9186d9e7d5245e279cdccaa77a66ed8f52871b428630aeb771dc7623c', 'headers', 'build/headers')
 // Restore blank context lines and apply outside the parent Git index.
-execFileSync('git', ['apply', '-'], {
-  cwd: src, env: { ...process.env, GIT_CEILING_DIRECTORIES: path.resolve(src, '..') },
-  input: fs.readFileSync('stream.patch', 'utf8').replace(/\r/g, '').replace(/\n\n/g, '\n \n')
+for (const [cwd, patch] of [[src, 'stream.patch'], ['../build/lsfg4-vk', 'model.patch']]) execFileSync('git', ['apply', '-'], {
+  cwd, env: { ...process.env, GIT_CEILING_DIRECTORIES: path.resolve(src, '..') },
+  input: fs.readFileSync(patch, 'utf8').replace(/\r/g, '').replace(/\n\n/g, '\n \n')
 })
 run('cmake', '-S', '.', '-B', '../build/vk-objects', '-A', 'x64')
 run('cmake', '--build', '../build/vk-objects', '--config', 'Release', '--parallel', '4')

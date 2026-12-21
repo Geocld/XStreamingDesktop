@@ -4,7 +4,7 @@ import { homedir } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import type { RuntimeInfo } from './videoRuntimes'
-import { identifyLsfg, isVulkanDll, validateLsfg } from './lsfgFile.js'
+import { identifyLsfg, isVulkanDll } from './lsfgFile.js'
 
 const run = promisify(execFile)
 
@@ -53,9 +53,10 @@ export async function resolveLsfg(current: string, alternatives: string[], reque
 
 // Only replace a working import after the new copy passes the backend check.
 export async function importLsfg(dir: string, userData: string, source: string, vulkan = false) {
-    if (await validateLsfg(source, vulkan) !== 'ready') return
+    const kind = await identifyLsfg(source, vulkan)
+    if (kind === 'invalid' || kind === 'missing') return
     // The two generations both ship a Lossless.dll. Preserve a classic import.
-    const four = vulkan && await identifyLsfg(source, true) === 'lsfg4'
+    const four = kind === 'lsfg4'
     const folder = four ? join(userData, 'lsfg', '4.0') : join(userData, 'lsfg')
     await mkdir(folder, { recursive: true, mode: 0o700 })
     const staging = await mkdtemp(join(folder, 'import-'))
@@ -64,7 +65,8 @@ export async function importLsfg(dir: string, userData: string, source: string, 
         const temp = join(staging, name)
         await copyFile(source, temp)
         await chmod(temp, 0o600)
-        if (await lsfgRuntime(dir, temp, vulkan) !== 'ready') return
+        const checked = await lsfgInfo(dir, temp, vulkan)
+        if (checked.status !== 'ready' || !!checked.lsfg4 !== four) return
         const path = join(folder, name)
         await rename(temp, path)
         return path

@@ -57,6 +57,8 @@ class Pipeline final : public Effect {
         std::unique_ptr<HINSTANCE__, decltype(&FreeLibrary)> file(
             LoadLibraryExW(path, nullptr, LOAD_LIBRARY_AS_DATAFILE_EXCLUSIVE), FreeLibrary);
         if (!file) throw std::runtime_error("Cannot read Lossless.dll");
+        if (FindResourceW(file.get(), MAKEINTRESOURCEW(401), MAKEINTRESOURCEW(10)))
+            throw std::runtime_error("D3D11 requires classic Lossless.dll");
         for (int id = 255; id <= 279; ++id) {
             auto res = FindResourceW(file.get(), MAKEINTRESOURCEW(id), MAKEINTRESOURCEW(10));
             auto data = res ? LockResource(LoadResource(file.get(), res)) : nullptr;
@@ -252,9 +254,7 @@ public:
 std::unique_ptr<Effect> createLsfg(const wchar_t* path, Size s) {
     const auto* name = wcsrchr(path, L'\\');
     if (!name) name = wcsrchr(path, L'/');
-    WIN32_FILE_ATTRIBUTE_DATA file{};
-    if (_wcsicmp(name ? name + 1 : path, L"Lossless.dll") ||
-        (GetFileAttributesExW(path, GetFileExInfoStandard, &file) && !file.nFileSizeHigh && file.nFileSizeLow == 6267904))
+    if (_wcsicmp(name ? name + 1 : path, L"Lossless.dll"))
         throw std::runtime_error("D3D11 requires classic Lossless.dll");
     return std::make_unique<Pipeline>(path, s);
 }

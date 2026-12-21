@@ -3,20 +3,13 @@
 #include <volk.h>
 #include <ff4/session.hpp>
 #include "vulkan_dll.hpp"
-#include "extract/dll.hpp"
+#include "model_resources.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
-#ifdef _WIN32
-#include <windows.h>
-#include <bcrypt.h>
-#else
-#include <openssl/evp.h>
-#endif
-
 namespace XS {
 using namespace LSFG;
 
@@ -35,16 +28,20 @@ bool isVulkanDll() {
     return name == u8"lsfg-vk.dll";
 }
 
+static std::vector<uint8_t> readDll() {
+    std::ifstream stream(dllPath(), std::ios::binary | std::ios::ate);
+    const auto length = stream.tellg();
+    if (length <= 0 || length > 64 * 1024 * 1024 || !stream.seekg(0))
+        throw std::runtime_error("Invalid LSFG file size");
+    std::vector<uint8_t> data(static_cast<size_t>(length));
+    if (!stream.read(reinterpret_cast<char*>(data.data()), length))
+        throw std::runtime_error("Cannot read LSFG file");
+    return data;
+}
+
 bool readLsfg4(Kernels& words) {
-    const auto file = dllPath();
-    constexpr size_t length = 6267904;
-    if (std::filesystem::file_size(file) != length) return false;
-    std::ifstream stream(file, std::ios::binary);
-    words.lsfg4.resize(length);
-    if (!stream.read(reinterpret_cast<char*>(words.lsfg4.data()), length) ||
-        !ff4::accepts(words.lsfg4))
-        throw std::runtime_error("Unknown LSFG 4.0 Lossless.dll");
-    return true;
+    words.lsfg4 = readDll();
+    return ff4::accepts(words.lsfg4);
 }
 
 bool supportsLsfg4(VkPhysicalDevice gpu) {
@@ -66,38 +63,16 @@ bool supportsVulkanDll(VkPhysicalDevice gpu) {
 }
 
 Kernels readKernels(bool half) {
-    auto file = dllPath();
-    constexpr size_t length = 2143232;
-    std::ifstream stream(file, std::ios::binary | std::ios::ate);
-    std::vector<uint8_t> data(length);
-    if (stream.tellg() != length || !stream.seekg(0) ||
-        !stream.read(reinterpret_cast<char*>(data.data()), length))
-        throw std::runtime_error("Unsupported lsfg-vk.dll size");
-    uint8_t digest[32]{};
-#ifdef _WIN32
-    if (BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, data.data(), ULONG(length), digest, 32))
-#else
-    if (!EVP_Digest(data.data(), length, digest, nullptr, EVP_sha256(), nullptr))
-#endif
-        throw std::runtime_error("SHA-256 failed");
-    constexpr uint8_t expected[] = {
-        0xd2,0x2b,0x2d,0x3f,0x77,0xb3,0x1f,0xb7,0x92,0x6a,0x08,0xde,0xc2,0xa1,0x18,0xc6,
-        0xe8,0x3b,0xa6,0xe7,0x72,0xfe,0x0f,0x16,0x47,0x6a,0xbf,0x98,0x6c,0x86,0x58,0x04};
-    if (std::memcmp(expected, digest, 32)) throw std::runtime_error("Unknown lsfg-vk.dll SHA-256");
-    auto resources = DLL::parse_resources(data);
+    const auto data = readDll();
+    const ModelResources resources(data);
+    resources.verify(false);
     Kernels words;
     for (uint32_t i = 0; i < words.spirv.size(); ++i) {
-        // The first shader has a named resource ("0"), the rest are numeric.
-        uint32_t id = i < 2 ? i : i + 1 + (half ? 48 : 0);
-        auto it = resources.find(id);
-        if (!id) it = std::find_if(resources.begin(), resources.end(), [](const auto& e) {
-            return (e.first >> 31) && e.second.size() >= 20 && !std::memcmp(e.second.data(), "\x03\x02\x23\x07", 4);
-        });
-        if (it == resources.end() || it->second.size() < 20 || it->second.size() % 4)
-            throw std::runtime_error("Missing lsfg-vk.dll shader " + std::to_string(id));
+        auto bytes = resources.shader(i < 2 ? i : i + 1 + (half ? 48 : 0));
+        if (bytes.size() % 4) throw std::runtime_error("Invalid shader length");
         auto& dst = words.spirv.at(i);
-        dst.resize(it->second.size() / 4);
-        std::memcpy(dst.data(), it->second.data(), it->second.size());
+        dst.resize(bytes.size() / 4);
+        std::memcpy(dst.data(), bytes.data(), bytes.size());
         if (dst.front() != 0x07230203) throw std::runtime_error("Invalid Vulkan shader");
     }
     return words;

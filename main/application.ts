@@ -1,4 +1,5 @@
 import { app as ElectronApp, BrowserWindow, dialog, screen, powerSaveBlocker, ipcMain } from "electron";
+import { identifyLsfg } from './lsfgFile.js'
 import { importLsfg, lsfgInfo, resolveLsfg } from './lsfgRuntime'
 import { appendFile } from 'node:fs'
 import { join } from 'node:path'
@@ -124,7 +125,7 @@ export default class Application {
             const imported = await importLsfg(lsfgDir, ElectronApp.getPath('userData'), path, vulkan)
             if (imported) {
               this._store.set(entry, imported)
-              return { path: imported, custom: true, status: 'ready' }
+              return { path: imported, custom: true, status: 'ready', lsfg4: vulkan && await identifyLsfg(imported, true) === 'lsfg4' }
             }
             rejected = true
           } else if (await inspectRuntime(key, path) === 'ready') {

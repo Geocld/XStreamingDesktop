@@ -24,6 +24,7 @@ fi
 echo "$sha4  $archive4" | sha256sum -c -
 mkdir -p ../build/lsfg4-vk
 tar -xzf "$archive4" --strip-components=1 -C ../build/lsfg4-vk
+patch -s -d ../build/lsfg4-vk -p1 < model.patch
 dma=${XS_DMABUF:-AUTO}
 if [[ "$dma" = AUTO ]]; then
     dma=OFF
