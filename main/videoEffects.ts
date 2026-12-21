@@ -5,7 +5,7 @@ import { ipcRenderer } from 'electron'
 
 import { vulkanWorker } from './vulkanWorker'
 import { canTryDirectVideo, directVideo, hasVideoTap, releaseVideo } from './dma'
-import { lsfgMultiplier, lsfgPhases } from './lsfgFrames'
+import { advanceDisplayClock, lsfgMultiplier, lsfgPhases } from './lsfgFrames'
 import { createFsr } from './fsr'
 import { createCadenceProbe } from './cadenceProbe'
 import { frameGenerator } from '../shared/frameGeneration'
@@ -124,7 +124,7 @@ export async function startFrameGeneration(options: Options, notify: (status: St
     let animation = 0, callback = 0
     let lastSource = -Infinity, lastDisplay = -Infinity
     let nextSample = -Infinity
-    const paced = linux && options.fps === 30
+    const paced = () => (linux || (windowsLsfg && vulkan)) && options.fps === 30
     let lastResult = performance.now(), since = lastResult
     let displayed = 0, accepted = 0, baseline = 0
     let phases = metal || vulkan ? lsfgPhases(factor, fps, hz) : [1, 2]
@@ -245,7 +245,7 @@ export async function startFrameGeneration(options: Options, notify: (status: St
         // media timeline, independent of the monitor's refresh rate.
         // Anchor the 30 Hz sampler to the media timeline. A late 60 Hz
         // delivery should not move all subsequent deadlines by half a frame.
-        const early = paced ? time < nextSample - 250 / fps : gap < 750 / fps
+        const early = paced() ? time < nextSample - 250 / fps : gap < 750 / fps
         if (busy || document.hidden || (!auto && gap >= 0 && early)) {
             decoded?.close()
             return
@@ -281,7 +281,7 @@ export async function startFrameGeneration(options: Options, notify: (status: St
                     }
                     if (gap >= 0 && gap < 750 / fps) return
                 }
-                if (paced) {
+                if (paced()) {
                     const interval = 1000 / fps
                     nextSample = gap < 0 || time - nextSample > interval * 0.75
                         ? time + interval : nextSample + interval
@@ -337,7 +337,12 @@ export async function startFrameGeneration(options: Options, notify: (status: St
                 xeReady ||= valid
             } else {
                 // Bound latency to one pair, even on an overloaded display.
-                if (paced && valid) {
+                if (windowsLsfg && vulkan && valid) {
+                    // Keep the previous original, never a whole stale pair.
+                    // When 75 Hz consumes 2.5 of 3 phases per pair, discard
+                    // excess intermediate phases instead of skipping originals.
+                    while (pending.length > 1) pool.push(pending.shift().pixels)
+                } else if (paced() && valid) {
                     // Absorb one early pair without throwing away both phases.
                     while (pending.length > phases.length) pool.push(pending.shift().pixels)
                 } else if (pending.length >= phases.length || !valid) {
@@ -466,7 +471,9 @@ export async function startFrameGeneration(options: Options, notify: (status: St
             return fail(error)
         }
         lastResult = now
-        lastDisplay = Math.max(now - frameTime / 2, Math.min(now, lastDisplay + frameTime))
+        lastDisplay = windowsLsfg && vulkan
+            ? advanceDisplayClock(lastDisplay, now, frameTime, hz)
+            : Math.max(now - frameTime / 2, Math.min(now, lastDisplay + frameTime))
         displayed++
         if (canvas.isConnected) recordRates(now)
     }
