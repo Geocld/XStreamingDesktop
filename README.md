@@ -86,6 +86,8 @@ For local Windows x64 development, install the Visual Studio C++ build tools, Wi
 ### Manual Installation
 For manual installation, please refer to the [XStreaming Steam Deck Guide](./wiki/steam-deck/README.md)
 
+If streaming freezes briefly every few minutes, see [Troubleshoot periodic Wi-Fi stutter on Linux](./wiki/linux-wifi/README.md), with options for handhelds and desktops.
+
 ## Local Development
 
 ### Requirements

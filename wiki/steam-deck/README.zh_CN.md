@@ -24,3 +24,7 @@ chmod +x appimagelauncher-lite-xxx-x86_64.AppImage
 7. 在桌面模式下，通过 Steam 启动 XStreaming 一次，确保桌面模式下能正常运行。同时在 XStreaming 设置中，开启大屏模式，否则会有上下黑边
 
 8. 回到游戏模式（点击桌面上的 `Return to Gaming Mode`），享受你的远程串流
+
+## 常见问题
+
+[Wi-Fi 串流每隔几分钟卡一下](../linux-wifi/README.zh_CN.md) · 排查后台扫描，并根据是否安装 Decky 选择解决办法。

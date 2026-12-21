@@ -26,3 +26,7 @@ chmod +x appimagelauncher-lite-xxxxxxxxx-x86_64.AppImage
 7. In Desktop Mode, launch XStreaming via Steam once to ensure it runs correctly. Also, enable the **fullscreen mode** in XStreaming settings to avoid black bars on the top and bottom.
 
 8. Return to Gaming Mode (click `Return to Gaming Mode` on the desktop) and enjoy your remote streaming.
+
+## Troubleshooting
+
+[Brief freezes every few minutes on Wi-Fi](../linux-wifi/README.md) · Check for background scans and try a workaround with or without Decky.
