@@ -1,8 +1,8 @@
 {
   "private": true,
   "name": "xstreaming",
-  "description": "xstreaming",
-  "version": "1.11.0",
+  "description": "Xbox streaming application",
+  "version": "1.12.0",
   "author": "Geocld <lijiahao5372@gmail.com>",
   "main": "app/background.js",
   "scripts": {
