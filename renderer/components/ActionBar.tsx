@@ -111,7 +111,13 @@ function ActionBar(props) {
         {t("Menu")}
       </Button>
 
-      <Drawer isOpen={drawerOpen} onOpenChange={setDrawerOpen} placement="right" size="xs">
+      <Drawer
+        isOpen={drawerOpen}
+        onOpenChange={setDrawerOpen}
+        placement="right"
+        size="xs"
+        classNames={{ wrapper: "z-[110]", backdrop: "z-[110]", base: "z-[110]" }}
+      >
         <DrawerContent className="h-[100dvh] max-h-[100dvh] overflow-hidden text-sm">
           <>
             <DrawerBody className="h-full min-h-0 overflow-hidden p-0">
