@@ -52,6 +52,7 @@
   "Search": "Procurar",
   "NAT failed. If you are trying to stream remotely, please ensure that you have a public IPV4/6 address and that your router has port forwarding enabled for ports 9002/3074.": "O NAT falhou. Se estiver tentando transmitir remotamente, verifique se tem um endereço IPV4/6 público e se o roteador tem o encaminhamento de porta ativado para as portas 9002/3074.",
   "The terminal seems to have been without a screen for a long time. Please try reconnecting.": "O terminal parece ter ficado sem tela por um longo período. Tente se reconectar.",
+  "No 1440p video received. Switched to 1080p automatically.": "Nenhum vídeo 1440p foi recebido. Alterado automaticamente para 1080p.",
   "Keep waiting": "Continue esperando",
   "dateFormat": "HH:mm DD/MM/YYYY",
   "YouConnect": "Você conectara as %s",

@@ -26,7 +26,7 @@ import { useSettings } from "../../context/userContext";
 import { getStaticPaths, makeStaticProperties } from "../../lib/get-static";
 import Ipc from "../../lib/ipc";
 import { createVideoRoute } from "../../lib/directVideo";
-import { configureDimensions } from "../../lib/streamDimensions";
+import { configureDimensions, sendResolutionUpdate } from "../../lib/streamDimensions";
 import { frameGenerator } from "../../../shared/frameGeneration";
 import { getSharpness } from "../../common/fsrSettings";
 import { DISPLAY_KEY } from "../../common/constans";
@@ -41,6 +41,8 @@ const SYSTEM_UI_TARGET_SHOW_MESSAGE_DIALOG =
 const SYSTEM_UI_TARGET_SHOW_VIRTUAL_KEYBOARD =
   "/streaming/systemUi/messages/ShowVirtualKeyboard";
 const STREAMING_TOUCHCONTROLS_SCOPE = "/streaming/touchcontrols";
+const RESOLUTION_GUARD_SAMPLE_INTERVAL_MS = 1000;
+const RESOLUTION_GUARD_NO_FRAME_TIMEOUT_MS = 5 * 1000;
 
 const DEFAULT_OPTIONS = {
   sharpness: 5,
@@ -270,6 +272,13 @@ function Stream() {
   }>({});
   const systemKeyboardTransactionRef = useRef<any>(null);
   const leavingAfterErrorRef = useRef(false);
+  const resolutionGuardIntervalRef = useRef(null);
+  const resolutionGuardSamplingRef = useRef(false);
+  const resolutionGuardStartedAtRef = useRef(0);
+  const resolutionGuardLastFrameAtRef = useRef(0);
+  const resolutionGuardLastFramesReceivedRef = useRef<number | null>(null);
+  const resolutionGuardFallbackSentRef = useRef(false);
+  const resolutionGuardEffectiveAliasRef = useRef<"1440" | "1080HQ">("1440");
 
   /**
    * Show a blocking error and drop the loading overlay. The stream may not be
@@ -1213,6 +1222,157 @@ function Stream() {
     handleStreamingMessage,
     reportConnectError,
   ]);
+
+  useEffect(() => {
+    const clearResolutionGuard = () => {
+      if (resolutionGuardIntervalRef.current) {
+        clearInterval(resolutionGuardIntervalRef.current);
+        resolutionGuardIntervalRef.current = null;
+      }
+      resolutionGuardSamplingRef.current = false;
+    };
+
+    const resetResolutionGuard = () => {
+      clearResolutionGuard();
+      resolutionGuardStartedAtRef.current = 0;
+      resolutionGuardLastFrameAtRef.current = 0;
+      resolutionGuardLastFramesReceivedRef.current = null;
+      resolutionGuardFallbackSentRef.current = false;
+      resolutionGuardEffectiveAliasRef.current = "1440";
+    };
+
+    const eligible =
+      streamingType === "home" &&
+      Number(settings.resolution) === 1440 &&
+      connectState === "connected" &&
+      !!xPlayer?._webrtcClient;
+
+    if (!eligible) {
+      resetResolutionGuard();
+      return;
+    }
+
+    const now = performance.now();
+    resolutionGuardStartedAtRef.current = now;
+    resolutionGuardLastFrameAtRef.current = now;
+    console.info(
+      "ResolutionGuard armed preferred=1440 effective=1440 framesReceived=0",
+    );
+
+    const sampleVideoHealth = async () => {
+      if (
+        resolutionGuardSamplingRef.current ||
+        document.hidden ||
+        connectStateRef.current !== "connected"
+      ) {
+        if (document.hidden) {
+          const pausedAt = performance.now();
+          resolutionGuardStartedAtRef.current = pausedAt;
+          resolutionGuardLastFrameAtRef.current = pausedAt;
+        }
+        return;
+      }
+
+      resolutionGuardSamplingRef.current = true;
+      try {
+        const stats = await xPlayer._webrtcClient.getStats();
+        const videoHealth = {
+          framesReceived: 0,
+          framesDecoded: 0,
+          frameWidth: 0,
+          frameHeight: 0,
+          bytesReceived: 0,
+        };
+        let statsAvailable = false;
+        stats.forEach(report => {
+          if (
+            report.type === "inbound-rtp" &&
+            report.kind === "video" &&
+            typeof report.framesReceived === "number"
+          ) {
+            statsAvailable = true;
+            videoHealth.framesReceived += Number(report.framesReceived);
+            videoHealth.framesDecoded += Number(report.framesDecoded) || 0;
+            videoHealth.frameWidth = Math.max(
+              videoHealth.frameWidth,
+              Number(report.frameWidth) || 0,
+            );
+            videoHealth.frameHeight = Math.max(
+              videoHealth.frameHeight,
+              Number(report.frameHeight) || 0,
+            );
+            videoHealth.bytesReceived += Number(report.bytesReceived) || 0;
+          }
+        });
+
+        if (!statsAvailable) return;
+
+        const sampledAt = performance.now();
+        const { framesReceived } = videoHealth;
+        const previousFrames = resolutionGuardLastFramesReceivedRef.current;
+
+        if (previousFrames === null || framesReceived < previousFrames) {
+          resolutionGuardLastFramesReceivedRef.current = framesReceived;
+          resolutionGuardStartedAtRef.current = sampledAt;
+          resolutionGuardLastFrameAtRef.current = sampledAt;
+          return;
+        }
+
+        if (framesReceived > previousFrames) {
+          resolutionGuardLastFramesReceivedRef.current = framesReceived;
+          resolutionGuardLastFrameAtRef.current = sampledAt;
+          if (resolutionGuardFallbackSentRef.current) {
+            console.info(
+              `ResolutionGuard recovered effective=${resolutionGuardEffectiveAliasRef.current} framesReceived=${framesReceived} framesDecoded=${videoHealth.framesDecoded} size=${videoHealth.frameWidth}x${videoHealth.frameHeight} bytesReceived=${videoHealth.bytesReceived}`,
+            );
+            clearResolutionGuard();
+          }
+          return;
+        }
+
+        if (
+          !resolutionGuardFallbackSentRef.current &&
+          sampledAt - resolutionGuardStartedAtRef.current >=
+            RESOLUTION_GUARD_NO_FRAME_TIMEOUT_MS &&
+          sampledAt - resolutionGuardLastFrameAtRef.current >=
+            RESOLUTION_GUARD_NO_FRAME_TIMEOUT_MS
+        ) {
+          const noFrameMs = Math.round(
+            sampledAt - resolutionGuardLastFrameAtRef.current,
+          );
+          const sent = sendResolutionUpdate(
+            xPlayer.getChannelProcessor("control"),
+            "1080HQ",
+          );
+          console.info(
+            `ResolutionGuard fallback from=1440 to=1080HQ noFrameMs=${noFrameMs} sent=${sent} framesReceived=${framesReceived} framesDecoded=${videoHealth.framesDecoded} size=${videoHealth.frameWidth}x${videoHealth.frameHeight} bytesReceived=${videoHealth.bytesReceived}`,
+          );
+          if (!sent) return;
+
+          resolutionGuardFallbackSentRef.current = true;
+          resolutionGuardEffectiveAliasRef.current = "1080HQ";
+          addToast({
+            title: t(
+              "No 1440p video received. Switched to 1080p automatically.",
+            ),
+            color: "warning",
+          });
+        }
+      } catch (error) {
+        console.warn("ResolutionGuard failed to read video stats:", error);
+      } finally {
+        resolutionGuardSamplingRef.current = false;
+      }
+    };
+
+    void sampleVideoHealth();
+    resolutionGuardIntervalRef.current = setInterval(
+      sampleVideoHealth,
+      RESOLUTION_GUARD_SAMPLE_INTERVAL_MS,
+    );
+
+    return resetResolutionGuard;
+  }, [connectState, settings.resolution, streamingType, t, xPlayer]);
 
   useEffect(() => {
     const mode = settings.frame_generation;

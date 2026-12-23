@@ -1,5 +1,19 @@
 type MessageChannel = { sendMessage: (path: string, data: Record<string, unknown>) => void }
-type ControlChannel = { _sendControlMessage: (data: Record<string, unknown>) => void }
+type ControlChannel = {
+  _state?: string
+  _sendControlMessage: (data: Record<string, unknown>) => void
+}
+
+export type ResolutionAlias = '720' | '720HQ' | '1080' | '1080HQ' | '1440'
+
+export function sendResolutionUpdate(channel: ControlChannel, alias: ResolutionAlias) {
+  if (!channel || channel._state !== 'connected') return false
+  channel._sendControlMessage({
+    message: 'userRequestedResolutionUpdate',
+    resolutionAlias: alias,
+  })
+  return true
+}
 
 export function streamSize(resolution: number) {
   switch (resolution) {

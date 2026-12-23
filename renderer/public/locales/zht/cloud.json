@@ -52,6 +52,7 @@
   "Search": "搜索",
   "NAT failed. If you are trying to stream remotely, please ensure that you have a public IPV4/6 address and that your router has port forwarding enabled for ports 9002/3074.": "NAT失敗，如果你正在嘗試遠程串流，請確保你有IPV4/6公網，且路由器已經打開9002/3074端口轉發。",
   "The terminal seems to have been without a screen for a long time. Please try reconnecting.": "終端似乎很久沒有返回畫面，可以嘗試點擊確定按鍵刷新串流憑據並重新連接。",
+  "No 1440p video received. Switched to 1080p automatically.": "1440p 主機沒有輸出畫面，已自動切回 1080p。",
   "Keep waiting": "繼續等待",
   "Configuration obtained successfully, initiating offer...": "獲取配置成功，開始發起offer...",
   "Remote offer retrieved successfully...": "遠程offer獲取成功...",
