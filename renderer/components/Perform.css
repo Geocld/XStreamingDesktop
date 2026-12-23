@@ -21,3 +21,51 @@
 .performance-x-wrap-light span {
   color: #fff;
 }
+
+/* Opaque fallback when the presenter cannot rasterize the HUD. The normal
+   direct path blends the text over the current video in Vulkan. */
+html[data-direct-video] #performances,
+html[data-direct-video] #performances-x,
+html[data-direct-video] #actionBar {
+  background: #101318;
+  backdrop-filter: none;
+  font-variant-numeric: tabular-nums;
+}
+
+html[data-direct-video] #performances {
+  min-width: min(15rem, 100vw);
+}
+
+html[data-direct-video] #performances-x > span {
+  background: transparent;
+  color: white;
+}
+
+/* Keep the newest notice visible outside the drawer. The native child
+   exposes its actual rectangle so the dismiss button remains interactive. */
+html[data-direct-video] .stream-notices {
+  position: fixed !important;
+  right: auto !important;
+  left: max(12px, calc((100vw - min(20rem, 30vw)) / 2 - 178px)) !important;
+  bottom: 20px !important;
+  width: min(356px, 60vw) !important;
+  z-index: 150 !important;
+}
+/* HeroUI positions its motion wrapper against the viewport. Anchor it to
+   the region, including when the renderer disables animation. */
+html[data-direct-video] .stream-notices > [data-placement] {
+  position: absolute !important;
+  inset: auto 0 0 !important;
+  width: 100% !important;
+  margin: 0 !important;
+  transform: none !important;
+}
+html[data-direct-video] .stream-notices [data-toast] {
+  background-color: #171c23 !important;
+  color: white;
+  transform: none !important;
+  border-radius: 0;
+}
+html[data-direct-video] .stream-notices > [data-placement]:not(:last-child) {
+  visibility: hidden;
+}

@@ -11,8 +11,8 @@ function LsfgControl() {
   const { settings, setSettings } = useSettings();
   const [file, setFile] = useState("");
   const ready = !!file;
-  const selectedFile = (result: { path: string, status: string }) =>
-    result.status === "ready" ? result.path.split(/[\\/]/).pop() : "";
+  const selectedFile = (result: { path: string, status: string, lsfg4?: boolean }) =>
+    result.status === "ready" ? (result.lsfg4 ? "4.0 · " : "3.1 · ") + result.path.split(/[\\/]/).pop() : "";
   const [busy, setBusy] = useState(true);
   const enabled = settings.frame_generation === "lsfg";
 
@@ -81,7 +81,7 @@ export default function VideoEnhancements() {
           <CardBody className="gap-4 p-5">
             <div className="flex flex-wrap items-center gap-4">
               <div className="flex-1 basis-64">
-                <h2 className="font-semibold">{vulkan ? "LSFG 3.1 · Vulkan" : metal ? "LSFG 3.1 · Metal" : t("fg_title")}</h2>
+                <h2 className="font-semibold">{vulkan ? "LSFG · Vulkan" : metal ? "LSFG 3.1 · Metal" : t("fg_title")}</h2>
                 <p className="mt-1 text-sm text-default-500">{t(vulkan ? "fg_vulkan_desc" : metal ? "fg_metal_desc" : "fg_desc")}</p>
               </div>
               {lsfgOnly ? <LsfgControl /> : <Select

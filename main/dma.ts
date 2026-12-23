@@ -1,3 +1,4 @@
+import { createDirectHud } from './directHud'
 import { spawn } from 'node:child_process'
 import { accessSync, constants, readdirSync } from 'node:fs'
 import { createInterface } from 'node:readline'
@@ -61,7 +62,9 @@ export function compressedVideo(data: Uint8Array, timestamp: number, key: boolea
     return true
 }
 
-export function directVideo(path: string, dll: string, xid: number, factor: number, active: () => void, fallback: () => void) {
+export function directVideo(path: string, dll: string, xid: number, factor: number, active: () => void, fallback: () => void, lsfg4 = false, fps = 30, flow = 0) {
+    const env: NodeJS.ProcessEnv = { ...process.env, XS_DMABUF_FPS: String(fps) }
+    if (flow === 75 || flow === 100) env.XS_LSFG_FLOW = String(flow)
     let stop = startPresenter(path, dll, xid, factor, active, wasPresenting => {
         // One restart on the existing connection, only for a proven device.
         // Re-arm synchronously so the tap waits for a new IDR instead of
@@ -69,21 +72,24 @@ export function directVideo(path: string, dll: string, xid: number, factor: numb
         if (wasPresenting) {
             prepareVideo()
             try {
-                stop = startPresenter(path, dll, xid, factor, () => {}, fallback)
+                stop = startPresenter(path, dll, xid, factor, () => {}, fallback, lsfg4, env)
                 return
             } catch { releaseVideo() }
         }
         fallback()
-    })
+    }, lsfg4, env)
     return () => stop()
 }
 
-function startPresenter(path: string, dll: string, xid: number, factor: number, active: () => void, fallback: (ready: boolean) => void) {
-    const worker = spawn(path, [dll, String(xid), String(factor)], { stdio: ['pipe', 'pipe', 'pipe'] })
+function startPresenter(path: string, dll: string, xid: number, factor: number, active: () => void, fallback: (ready: boolean) => void, lsfg4: boolean, env: NodeJS.ProcessEnv) {
+    const worker = spawn(path, [dll, String(xid), String(factor)], { env, stdio: ['pipe', 'pipe', 'pipe'] })
     const marker = document.createElement('span')
     marker.hidden = true
     marker.id = 'video-effects'
     document.body.appendChild(marker)
+    // The X11 cutouts expose Chromium, which receives only keyframes.
+    // Use opaque controls for the lifetime of the direct presenter.
+    document.documentElement.dataset.directVideo = 'true'
     let ready = false, stopped = false, waiting = true
     let last = performance.now(), lastPacket = 0, arrivalMax = 0
     function stop() {
@@ -92,6 +98,7 @@ function startPresenter(path: string, dll: string, xid: number, factor: number, 
         window.removeEventListener('pagehide', stop)
         clearInterval(watchdog)
         marker.remove()
+        delete document.documentElement.dataset.directVideo
         releaseVideo()
         worker.kill('SIGKILL')
     }
@@ -123,12 +130,14 @@ function startPresenter(path: string, dll: string, xid: number, factor: number, 
             if (!ready || ![s.input, s.output, s.display].every(Number.isFinite)) return
             last = performance.now()
             marker.dataset.rates = JSON.stringify({
-                engine: `VA-API · Vulkan${/lsfg-vk\.dll$/i.test(dll) ? ' 2.0' : ''} ${factor}×`, input: Math.round(s.input), output: Math.round(s.output),
+                engine: `VA-API · Vulkan${lsfg4 ? ' · LSFG 4.0' : /lsfg-vk\.dll$/i.test(dll) ? ' · LSFG 3.1' : ''} ${factor}×${s.flow ? ' · ' + s.flow + '%' : ''}`, input: Math.round(s.input), output: Math.round(s.output),
+                detected: env.XS_DMABUF_FPS === '0' ? s.detected || 0 : undefined,
                 display: Math.round(s.display), direct: { ...s, arrivalMax: Math.round(arrivalMax * 100) / 100 },
             })
             arrivalMax = 0
         } catch { /* Ignore non-metric output. */ }
     })
+    const hud = createDirectHud(bytes => worker.stdin.write(bytes))
     send = ({ data, timestamp, key }) => {
         if (stopped || (waiting && !key)) return false
         waiting = false
@@ -139,7 +148,9 @@ function startPresenter(path: string, dll: string, xid: number, factor: number, 
         const now = performance.now()
         if (lastPacket) arrivalMax = Math.max(arrivalMax, now - lastPacket)
         lastPacket = now
-        const panel = document.querySelector('#performances, #performances-x')?.getBoundingClientRect()
+        const element = document.querySelector<HTMLElement>('#performances, #performances-x')
+        const panel = element?.getBoundingClientRect()
+        hud(element, panel)
         const menu = document.querySelector('#actionBar')?.getBoundingClientRect()
         const css = (value: number) => Math.min(65535, Math.ceil(value * window.devicePixelRatio))
         const mask = panel ? ((css(panel.right) << 16) | css(panel.bottom)) >>> 0 : 0

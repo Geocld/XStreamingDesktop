@@ -3,7 +3,7 @@ type VideoTap = (data: Uint8Array, timestamp: number, key: boolean) => boolean |
 // Return true when this encoded frame should also reach Chromium.
 export function createVideoRoute(tap: VideoTap, requestKeyframe: () => void) {
   let nativeOwnsVideo = false, bypass = false, lastRequest = -Infinity
-  return (frame: { type: string, data: ArrayBuffer, timestamp: number }) => {
+  const forward = (frame: { type: string, data: ArrayBuffer, timestamp: number }) => {
     const key = frame.type === 'key'
     if (!bypass) {
       try {
@@ -31,4 +31,5 @@ export function createVideoRoute(tap: VideoTap, requestKeyframe: () => void) {
     nativeOwnsVideo = false
     return true
   }
+  return Object.assign(forward, { resume() { bypass = false } })
 }

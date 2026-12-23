@@ -48,6 +48,7 @@ modules:
         done
         test -s "$video/LICENSE-lsfg-vk.md"
         test -s "$video/LICENSE-volk"
+        test -s "$video/LICENSE-lsfg4"
       # Install app wrapper
       - install -Dm755 -t /app/bin/ ../run.sh
     subdir: main
@@ -62,6 +63,11 @@ modules:
         sha256: a17df3d09c7f41d38ca5c6564ef692e0cb3956810c0203c6c977231746863d47
         dest: main/native/video/build
         dest-filename: lsfg-vk.tar.gz
+      - type: file
+        url: https://codeload.github.com/AreChen/LSFG4-VK/tar.gz/a99dd2faa08751df7bf56b4657cbdeedb8dfc9ef
+        sha256: 1b196837f9291d3083caeb6960fadb14bc12c9ce31d2813e07ad3e8b0993702e
+        dest: main/native/video/build
+        dest-filename: lsfg4.tar.gz
       - yarn-sources.json
       - type: inline
         dest-filename: .yarnrc

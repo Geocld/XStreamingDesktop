@@ -1,21 +1,15 @@
-// Desktop implementation of the LSFG 3.1 Vulkan resource interface.
+// Desktop Vulkan resource interfaces for LSFG 3.1 and LSFG4-VK.
 // Interface reference: AreChen/XStreaming #363 (6eeea79). No DLL code is loaded.
 #include <volk.h>
+#include <ff4/session.hpp>
 #include "vulkan_dll.hpp"
-#include "extract/dll.hpp"
+#include "model_resources.hpp"
 #include <algorithm>
 #include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
-#ifdef _WIN32
-#include <windows.h>
-#include <bcrypt.h>
-#else
-#include <openssl/evp.h>
-#endif
-
 namespace XS {
 using namespace LSFG;
 
@@ -34,6 +28,28 @@ bool isVulkanDll() {
     return name == u8"lsfg-vk.dll";
 }
 
+static std::vector<uint8_t> readDll() {
+    std::ifstream stream(dllPath(), std::ios::binary | std::ios::ate);
+    const auto length = stream.tellg();
+    if (length <= 0 || length > 64 * 1024 * 1024 || !stream.seekg(0))
+        throw std::runtime_error("Invalid LSFG file size");
+    std::vector<uint8_t> data(static_cast<size_t>(length));
+    if (!stream.read(reinterpret_cast<char*>(data.data()), length))
+        throw std::runtime_error("Cannot read LSFG file");
+    return data;
+}
+
+bool readLsfg4(Kernels& words) {
+    words.lsfg4 = readDll();
+    return ff4::accepts(words.lsfg4);
+}
+
+bool supportsLsfg4(VkPhysicalDevice gpu) {
+    VkPhysicalDeviceProperties props{};
+    vkGetPhysicalDeviceProperties(gpu, &props);
+    return props.apiVersion >= VK_API_VERSION_1_2 && ff4::supports(gpu);
+}
+
 bool supportsVulkanDll(VkPhysicalDevice gpu) {
     VkPhysicalDeviceProperties props{};
     VkPhysicalDeviceFeatures features{};
@@ -47,38 +63,16 @@ bool supportsVulkanDll(VkPhysicalDevice gpu) {
 }
 
 Kernels readKernels(bool half) {
-    auto file = dllPath();
-    constexpr size_t length = 2143232;
-    std::ifstream stream(file, std::ios::binary | std::ios::ate);
-    std::vector<uint8_t> data(length);
-    if (stream.tellg() != length || !stream.seekg(0) ||
-        !stream.read(reinterpret_cast<char*>(data.data()), length))
-        throw std::runtime_error("Unsupported lsfg-vk.dll size");
-    uint8_t digest[32]{};
-#ifdef _WIN32
-    if (BCryptHash(BCRYPT_SHA256_ALG_HANDLE, nullptr, 0, data.data(), ULONG(length), digest, 32))
-#else
-    if (!EVP_Digest(data.data(), length, digest, nullptr, EVP_sha256(), nullptr))
-#endif
-        throw std::runtime_error("SHA-256 failed");
-    constexpr uint8_t expected[] = {
-        0xd2,0x2b,0x2d,0x3f,0x77,0xb3,0x1f,0xb7,0x92,0x6a,0x08,0xde,0xc2,0xa1,0x18,0xc6,
-        0xe8,0x3b,0xa6,0xe7,0x72,0xfe,0x0f,0x16,0x47,0x6a,0xbf,0x98,0x6c,0x86,0x58,0x04};
-    if (std::memcmp(expected, digest, 32)) throw std::runtime_error("Unknown lsfg-vk.dll SHA-256");
-    auto resources = DLL::parse_resources(data);
+    const auto data = readDll();
+    const ModelResources resources(data);
+    resources.verify(false);
     Kernels words;
-    for (uint32_t i = 0; i < words.size(); ++i) {
-        // The first shader has a named resource ("0"), the rest are numeric.
-        uint32_t id = i < 2 ? i : i + 1 + (half ? 48 : 0);
-        auto it = resources.find(id);
-        if (!id) it = std::find_if(resources.begin(), resources.end(), [](const auto& e) {
-            return (e.first >> 31) && e.second.size() >= 20 && !std::memcmp(e.second.data(), "\x03\x02\x23\x07", 4);
-        });
-        if (it == resources.end() || it->second.size() < 20 || it->second.size() % 4)
-            throw std::runtime_error("Missing lsfg-vk.dll shader " + std::to_string(id));
-        auto& dst = words.at(i);
-        dst.resize(it->second.size() / 4);
-        std::memcpy(dst.data(), it->second.data(), it->second.size());
+    for (uint32_t i = 0; i < words.spirv.size(); ++i) {
+        auto bytes = resources.shader(i < 2 ? i : i + 1 + (half ? 48 : 0));
+        if (bytes.size() % 4) throw std::runtime_error("Invalid shader length");
+        auto& dst = words.spirv.at(i);
+        dst.resize(bytes.size() / 4);
+        std::memcpy(dst.data(), bytes.data(), bytes.size());
         if (dst.front() != 0x07230203) throw std::runtime_error("Invalid Vulkan shader");
     }
     return words;
@@ -117,6 +111,7 @@ struct Frames::Compute {
     Core::Buffer constants;
     Core::Image source;
     std::vector<Core::Image> results;
+    std::unique_ptr<ff4::Session> session;
     std::array<std::vector<Texture>, 56> textures;
     VkSampler samplers[3]{};
     VkDescriptorSetLayout setLayout{};
@@ -182,6 +177,15 @@ struct Frames::Compute {
         source = Core::Image(vk.device, size, VK_FORMAT_R8G8B8A8_UNORM, usage);
         for (size_t i = 0; i < vk.generationCount; ++i)
             results.emplace_back(vk.device, size, VK_FORMAT_R8G8B8A8_UNORM, usage);
+        if (!words.lsfg4.empty()) {
+            ff4::Device gpu{vk.device.getPhysicalDevice(), device};
+            gpu.mixedWeightDots = vk.device.getFP16Support();
+            ff4::Images images{source.handle()};
+            for (auto& image : results) images.outputs.push_back(image.handle());
+            ff4::Config config{size, 1.0f / scale, uint32_t(results.size() + 1)};
+            session = std::make_unique<ff4::Session>(gpu, config, images, words.lsfg4);
+            return;
+        }
         constants = Core::Buffer(vk.device, Params{}, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT | VK_BUFFER_USAGE_TRANSFER_DST_BIT);
         add(4, size, 2);
         auto mip = [&](unsigned i) { return VkExtent2D{flow.width >> i, flow.height >> i}; };
@@ -207,9 +211,9 @@ struct Frames::Compute {
         VkPushConstantRange range{VK_SHADER_STAGE_COMPUTE_BIT, 0, 8};
         VkPipelineLayoutCreateInfo pl{VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, nullptr, 0, 1, &setLayout, 1, &range};
         check(vkCreatePipelineLayout(device, &pl, nullptr, &layout));
-        for (unsigned i = 0; i < words.size(); ++i) {
+        for (unsigned i = 0; i < words.spirv.size(); ++i) {
             VkShaderModuleCreateInfo info{VK_STRUCTURE_TYPE_SHADER_MODULE_CREATE_INFO, nullptr, 0,
-                                          words[i].size()*4, words[i].data()};
+                                          words.spirv[i].size()*4, words.spirv[i].data()};
             VkShaderModule shader{};
             check(vkCreateShaderModule(device, &info, nullptr, &shader));
             VkComputePipelineCreateInfo pipeline{VK_STRUCTURE_TYPE_COMPUTE_PIPELINE_CREATE_INFO};
@@ -288,8 +292,17 @@ struct Frames::Compute {
         first = false;
     }
 
-    void record(VkCommandBuffer cb, bool pair) {
+    void record(VkCommandBuffer cb, bool pair, bool advance) {
         if (first) initialize(cb);
+        if (session) {
+            // A gap starts a new history at bank zero, without rebuilding pipelines.
+            sequence = (pair || advance) ? (sequence ^ 1u) : 0;
+            dependency(cb);
+            session->record(cb, sequence, pair ? ff4::Step::interpolate :
+                            advance ? ff4::Step::advance : ff4::Step::seed);
+            dependency(cb);
+            return;
+        }
         auto dispatch = [&](unsigned kernel, VkExtent2D extent, uint32_t group = 8,
                             uint32_t level = 0, bool start = false) {
             uint32_t pc[] = {unsigned(start), level};
@@ -351,6 +364,6 @@ Frames::Frames(Vulkan& vk, VkExtent2D size, const Kernels* words) {
 Frames::~Frames() = default;
 Core::Image& Frames::input() { return classic ? classic->input() : compute->source; }
 Core::Image& Frames::output(size_t i) { return classic ? classic->output(i) : compute->results.at(i); }
-void Frames::record(VkCommandBuffer cb, bool pair) { if (compute) compute->record(cb, pair); }
+void Frames::record(VkCommandBuffer cb, bool pair, bool advance) { if (compute) compute->record(cb, pair, advance); }
 void Frames::submitClassic(Vulkan& vk) { if (classic) classic->present(vk, -1, {}); }
 }

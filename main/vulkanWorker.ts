@@ -22,13 +22,13 @@ function sharedSlot(bytes: number) {
 
 // One frame in flight. The isolated preload owns the executable path and
 // the main process supplies the validated DLL path. No shell or DLL execution.
-export function vulkanWorker(binary: string, dll: string) {
+export function vulkanWorker(binary: string, dll: string, flow = 0) {
+    const env = flow === 75 || flow === 100 ? { ...process.env, XS_LSFG_FLOW: String(flow) } : process.env
     let child: ChildProcessWithoutNullStreams | undefined
     let slot = -1
     let pipesOnly = false
     const request = Buffer.from([1])
     const rebase = Buffer.from([2])
-    const modern = /(?:^|[\\/])lsfg-vk\.dll$/i.test(dll)
     let config = '', produced = 0
     let receive: ((data: Buffer) => void) | undefined
     let rejectFrame: ((reason: Error) => void) | undefined
@@ -57,9 +57,9 @@ export function vulkanWorker(binary: string, dll: string) {
             config = key
             if (!pipesOnly) slot = sharedSlot(source.byteLength * frames.length)
             const args = [dll, String(width), String(height), String(frames.length)]
-            if (modern && slot < 0) args.push('--framed')
-            const proc = child = slot < 0 ? spawn(binary, args) :
-                spawn(binary, [...args, '--shm'], { stdio: ['pipe', 'pipe', 'pipe', slot] }) as ChildProcessWithoutNullStreams
+            if (slot < 0) args.push('--framed')
+            const proc = child = slot < 0 ? spawn(binary, args, { env }) :
+                spawn(binary, [...args, '--shm'], { env, stdio: ['pipe', 'pipe', 'pipe', slot] }) as ChildProcessWithoutNullStreams
             const failed = () => { if (child === proc) close('exited') }
             proc.on('error', failed).on('exit', failed)
             proc.stdin.on('error', failed)
@@ -105,9 +105,9 @@ export function vulkanWorker(binary: string, dll: string) {
                 produced += reset ? 1 : 1 + count
                 resolve(!reset && count > 0)
             }
-            const command = modern && reset ? rebase : request
+            const command = reset ? rebase : request
             if (slot < 0) {
-                if (modern) child.stdin.write(command)
+                child.stdin.write(command)
                 child.stdin.write(new Uint8Array(source))
             } else {
                 try {

@@ -245,6 +245,16 @@ function Stream() {
   >(undefined);
   const [systemKeyboardInputScope, setSystemKeyboardInputScope] = useState(0);
   const [showActionbar, setShowActionbar] = useState(false);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  // Session overrides must not modify settings: that would close the peer.
+  const [model, setModel] = useState<"3.1" | "4.0">();
+  const [available, setAvailable] = useState<{ models?: string[], current: string, multiplier: boolean }>();
+  const [factorOverride, setFactor] = useState<number>();
+  const factor = factorOverride ?? Number(settings.metal_factor ?? 0);
+  const [flow, setFlow] = useState(0);
+  const [inputRate, setInputRate] = useState<number>();
+  const fps = inputRate ?? Number(settings.frame_generation_fps);
+  const resumeDirect = useRef<() => void>(null);
   const [volume, setVolume] = useState(1);
   const [openMicro, setOpenMicro] = useState(false);
   const [streamingType, setStreamingType] = useState('');
@@ -700,7 +710,7 @@ function Stream() {
     if (xPlayer !== undefined) {
       const tap = window.videoEffects?.compressedVideo;
       const direct = tap && !settings.force_software_decode && settings.frame_generation === "lsfg" && !settings.fsr && !settings.video_format &&
-        Number(settings.frame_generation_fps) === 30 && [0, 2, 3, 4].includes(Number(settings.metal_factor)) &&
+        [0, 2, 3, 4].includes(Number(settings.metal_factor)) &&
         "createEncodedStreams" in RTCRtpReceiver.prototype && "createEncodedStreams" in RTCRtpSender.prototype;
       if (direct) xPlayer._webrtcConfiguration.encodedInsertableStreams = true;
       const server_url: any = router.query.server_url;
@@ -720,9 +730,17 @@ function Stream() {
       }
 
       if (direct) {
+        let initial = true;
         window.videoEffects.prepareVideo();
         const pc = xPlayer._webrtcClient;
         const forwardToBrowser = createVideoRoute(tap, () => xPlayer.getChannelProcessor("control")?.requestKeyframeRequest());
+        resumeDirect.current = () => {
+          // Keep the first buffered GOP. Subsequent starts need a fresh IDR.
+          if (initial) { initial = false; return; }
+          window.videoEffects.prepareVideo();
+          forwardToBrowser.resume();
+          xPlayer.getChannelProcessor("control")?.requestKeyframeRequest();
+        };
         for (const endpoint of [...pc.getReceivers(), ...pc.getSenders()]) {
           const {readable, writable} = (endpoint as any).createEncodedStreams();
           const stream = endpoint instanceof RTCRtpReceiver && endpoint.track.kind === 'video'
@@ -741,7 +759,11 @@ function Stream() {
 
       xPlayer.setVideoFormat(settings.video_format || "");
 
-      configureDimensions(xPlayer.getChannelProcessor("message"), Number(settings.resolution));
+      configureDimensions(
+        xPlayer.getChannelProcessor("message"),
+        Number(settings.resolution),
+        streamType === "home" ? xPlayer.getChannelProcessor("control") : undefined,
+      );
 
       // The codec preference reorders the existing offer, retaining fallbacks.
       if (settings.codec?.startsWith("video/H264-")) {
@@ -1162,6 +1184,7 @@ function Stream() {
 
     return () => {
       if (xPlayer !== undefined) {
+        resumeDirect.current = null;
         xPlayer.close();
         setxPlayer(null);
       }
@@ -1195,11 +1218,13 @@ function Stream() {
     const mode = settings.frame_generation;
     const generator = frameGenerator(mode);
     if (connectState !== "connected" || !generator || !window.videoEffects) return;
+    resumeDirect.current?.();
     window.videoEffects.start({
-      mode, fps: Number(settings.frame_generation_fps), lsfgFactor: Number(settings.metal_factor),
+      mode, fps, flow, lsfgModel: model, lsfgFactor: factor,
       lsfgBackend: settings.lsfg_backend,
       fsr: settings.fsr, sharpness: getSharpness(),
-    }, (status) => {
+    }, (status, models, current, multiplier) => {
+      if (mode === "lsfg") setAvailable({models, current, multiplier});
       const engine = generator.label;
       const files = mode === 'lsfg' ? (window.videoEffects.metal ? 'Lossless.dll' : 'Lossless.dll / lsfg-vk.dll') : 'libxess_fg.dll + libxell.dll';
       addToast({
@@ -1208,7 +1233,7 @@ function Stream() {
       });
     });
     return () => window.videoEffects.stop();
-  }, [connectState, settings.frame_generation, settings.frame_generation_fps, settings.metal_factor, settings.lsfg_backend, settings.fsr, t]);
+  }, [connectState, settings.frame_generation, fps, flow, model, factor, settings.lsfg_backend, settings.fsr, t]);
 
   const resizePlayer = (prefRatio) => {
     let targetWidth = '';
@@ -1359,8 +1384,15 @@ function Stream() {
   return (
     <>
       {
-        showActionbar && (
+        (showActionbar || drawerOpen) && (
           <ActionBar
+            lsfg={settings.frame_generation === "lsfg" ? {
+              models: available?.models, model: model ?? available?.current, setModel, fps, setInputRate,
+              flow, setFlow: window.videoEffects?.vulkan ? setFlow : undefined,
+              factor, setFactor: available?.multiplier ? setFactor : undefined,
+            } : undefined}
+            drawerOpen={drawerOpen}
+            setDrawerOpen={setDrawerOpen}
             connectState={connectState}
             type={streamingType}
             openMicro={openMicro}
@@ -1570,7 +1602,7 @@ function Stream() {
 export default Stream;
 
 // eslint-disable-next-line react-refresh/only-export-components
-export const getStaticProps = makeStaticProperties(["common", "cloud"]);
+export const getStaticProps = makeStaticProperties(["common", "cloud", "settings"]);
 
 // eslint-disable-next-line react-refresh/only-export-components
 export { getStaticPaths };

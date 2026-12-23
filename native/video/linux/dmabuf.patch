@@ -48,3 +48,83 @@
          VK_IMAGE_ASPECT_COLOR_BIT);
 
      // prepare render data
+--- a/framegen/src/core/device.cpp
++++ b/framegen/src/core/device.cpp
+@@ -135,3 +135,3 @@
+     // The final extension (robustness2) is used only by the classic path.
+-    const VkDeviceCreateInfo deviceCreateInfo{
++    VkDeviceCreateInfo deviceCreateInfo{
+         .sType = VK_STRUCTURE_TYPE_DEVICE_CREATE_INFO,
+@@ -144,4 +144,28 @@
+     };
++#ifdef XS_DMABUF
++    // Move LSFG compute off the graphics queue so the compositor can make progress.
++    VkDeviceQueueCreateInfo queues[] = { computeQueueDesc, computeQueueDesc };
++    if (lsfg4) {
++        for (uint32_t i = 0; i < familyCount; ++i) {
++            if (i != *computeFamilyIdx && (queueFamilies[i].queueFlags & VK_QUEUE_COMPUTE_BIT)) {
++                queues[1].queueFamilyIndex = i;
++                deviceCreateInfo.queueCreateInfoCount = 2;
++                deviceCreateInfo.pQueueCreateInfos = queues;
++                break;
++            }
++        }
++    }
++#endif
+     VkDevice deviceHandle{};
+     res = vkCreateDevice(*physicalDevice, &deviceCreateInfo, nullptr, &deviceHandle);
++#ifdef XS_DMABUF
++    if (deviceCreateInfo.queueCreateInfoCount == 2) {
++        if (res == VK_SUCCESS)
++            this->extraFamily = queues[1].queueFamilyIndex;
++        else {
++            deviceCreateInfo.queueCreateInfoCount = 1;
++            res = vkCreateDevice(*physicalDevice, &deviceCreateInfo, nullptr, &deviceHandle);
++        }
++    }
++#endif
+     if (res != VK_SUCCESS | deviceHandle == VK_NULL_HANDLE)
+--- a/framegen/include/core/device.hpp
++++ b/framegen/include/core/device.hpp
+@@ -36,2 +36,5 @@
+         [[nodiscard]] uint32_t getComputeFamilyIdx() const { return this->computeFamilyIdx; }
++#ifdef XS_DMABUF
++        uint32_t extraFamily{UINT32_MAX};
++#endif
+         /// Get the compute queue.
+--- a/framegen/src/core/image.cpp
++++ b/framegen/src/core/image.cpp
+@@ -17,3 +17,3 @@
+     // create image
+-    const VkImageCreateInfo desc{
++    VkImageCreateInfo desc{
+         .sType = VK_STRUCTURE_TYPE_IMAGE_CREATE_INFO,
+@@ -32,2 +32,10 @@
+     };
++#ifdef XS_DMABUF
++    const uint32_t families[]={device.getComputeFamilyIdx(), device.extraFamily};
++    if (families[1] != UINT32_MAX) {
++        desc.sharingMode = VK_SHARING_MODE_CONCURRENT;
++        desc.queueFamilyIndexCount = 2;
++        desc.pQueueFamilyIndices = families;
++    }
++#endif
+     VkImage imageHandle{};
+--- a/framegen/src/core/commandpool.cpp
++++ b/framegen/src/core/commandpool.cpp
+@@ -11,3 +11,3 @@
+
+-CommandPool::CommandPool(const Core::Device& device) {
++CommandPool::CommandPool(const Core::Device& device, uint32_t family) {
+     // create command pool
+@@ -15,3 +15,3 @@
+         .sType = VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO,
+-        .queueFamilyIndex = device.getComputeFamilyIdx()
++        .queueFamilyIndex = family == UINT32_MAX ? device.getComputeFamilyIdx() : family
+     };
+--- a/framegen/include/core/commandpool.hpp
++++ b/framegen/include/core/commandpool.hpp
+@@ -26,2 +26,2 @@
+         ///
+-        CommandPool(const Core::Device& device);
++        CommandPool(const Core::Device& device, uint32_t family = UINT32_MAX);

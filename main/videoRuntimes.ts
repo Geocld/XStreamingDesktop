@@ -7,6 +7,8 @@ import { validateLsfg } from './lsfgFile.js'
 export type Engine = 'lsfg' | 'intel' | 'cuda'
 export type RuntimeInfo = {
     xid?: number
+    lsfg4?: boolean
+    models?: ('3.1' | '4.0')[]
     path: string, custom: boolean, status: 'missing' | 'ready' | 'invalid', rejected?: boolean, refreshHz?: number
 }
 

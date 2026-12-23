@@ -42,7 +42,7 @@ const  App = ({ Component, pageProps }) => {
 
   return (
     <HeroUIProvider>
-      <ToastProvider />
+      <ToastProvider regionProps={{ className: "stream-notices" }} />
       <NextThemesProvider attribute="class" defaultTheme={'xbox-dark'}>
         <UserProvider>
           <GamepadNavigationProvider>

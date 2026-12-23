@@ -29,11 +29,17 @@ function checkVideoRoute() {
   assert.equal(requests, 1)
   assert.equal(forward(frame(6, 'key')), true)
   assert.equal(forward(frame(7)), true)
+  active = true
+  assert.equal(forward(frame(8)), true)
+  forward.resume()
+  assert.equal(forward(frame(9, 'key')), true)
+  assert.equal(forward(frame(10)), false)
+  assert.deepEqual(native.slice(-2), [[9,true], [10,false]])
 }
 
 async function check(platform, arch, scenario = 'auto') {
   const manual = { 'manual-3x': 3, 'manual-4x': 4 }[scenario]
-  const enabled = !!manual || ['auto', 'opt-in', 'failed', 'exit', 'no-xid', 'spawn-error', 'high-refresh', 'auto-fps', '60fps'].includes(scenario)
+  const enabled = !!manual || ['auto', 'lsfg4', 'opt-in', 'failed', 'exit', 'no-xid', 'spawn-error', 'high-refresh', 'auto-fps', '60fps'].includes(scenario)
   const api = {}
   const native = []
   const noop = () => {}
@@ -41,10 +47,11 @@ async function check(platform, arch, scenario = 'auto') {
   const gl = new Proxy({}, { get: () => () => true })
   const input = []
   let worker, marker, launches = 0
-  const missingVulkan = scenario === 'missing-vulkan'
+  const lsfg4 = scenario === 'lsfg4' || scenario === 'missing-vulkan4'
+  const missingVulkan = scenario === 'missing-vulkan' || scenario === 'missing-vulkan4'
   const mock = {
     contextBridge: { exposeInMainWorld: (name, value) => { api[name] = value } },
-    ipcRenderer: { invoke: async () => ({path: missingVulkan ? 'C:\\local\\lsfg-vk.dll' : 'test.dll', status: 'ready',
+    ipcRenderer: { invoke: async () => ({lsfg4, path: lsfg4 ? 'Lossless.dll' : missingVulkan ? 'C:\\local\\lsfg-vk.dll' : 'test.dll', status: 'ready',
       refreshHz: scenario === 'high-refresh' || scenario === 'failed' ? 119.93 : 60, xid: scenario === 'no-xid' ? undefined : 123}) },
   }
   const context = {
@@ -61,10 +68,12 @@ async function check(platform, arch, scenario = 'auto') {
           if (scenario === 'denied' && file.startsWith('/dev/')) throw Error('EACCES')
         } }
       if (name.endsWith('.node')) { native.push(name.replaceAll('\\','/')); return noop }
-      if (name === 'node:child_process') return { spawn(binary, args) {
+      if (name === 'node:child_process') return { spawn(binary, args, options) {
         assert.ok(platform === 'linux' && enabled)
         assert.ok(binary.endsWith('lsfg-dmabuf'))
         assert.equal(args[2], String(manual || 2))
+        assert.equal(options.env.XS_DMABUF_FPS, scenario === 'auto-fps' ? '0' : scenario === '60fps' ? '60' : '30')
+        if (manual) assert.equal(options.env.XS_LSFG_FLOW, manual === 3 ? '75' : '100')
         if (scenario === 'spawn-error') throw Error('spawn failed')
         launches++
         worker = Object.assign(new EventEmitter(), {
@@ -77,7 +86,7 @@ async function check(platform, arch, scenario = 'auto') {
     },
     window: { addEventListener: noop, removeEventListener: noop },
     document: { documentElement: { dataset: {} }, body: {appendChild: el => { marker = el }}, querySelector: () => null, createElement: () => ({
-      dataset: {}, getContext: type => type === 'webgl2' ? gl : {}, addEventListener: noop, remove: noop,
+      dataset: {}, getContext: type => type === 'webgl2' ? gl : {scale: noop, fillRect: noop, getImageData: () => ({data: new Uint8Array(72)})}, addEventListener: noop, remove: noop,
     }) },
     requestAnimationFrame: () => 1, cancelAnimationFrame: noop,
   }
@@ -109,14 +118,19 @@ async function check(platform, arch, scenario = 'auto') {
     const fps = scenario === 'auto-fps' ? 0 : scenario === '60fps' ? 60 : 30
     // The first keyframe may arrive before the connected event starts the worker.
     if (scenario === 'auto') assert.equal(video.compressedVideo(unit, 2, true), true)
-    await video.start({mode:'lsfg', fps, lsfgFactor, fsr:false, sharpness:2}, s=>statuses.push(s))
+    let multiplierEnabled
+    await video.start({mode:'lsfg', fps, lsfgFactor, flow:manual === 3 ? 75 : manual === 4 ? 100 : 0, fsr:false, sharpness:2}, (s, models, version, multiplier) => {
+      statuses.push(s)
+      multiplierEnabled = multiplier
+    })
     try {
-      if (scenario === 'no-xid' || scenario === 'spawn-error' || fps !== 30) {
+      if (scenario === 'no-xid' || scenario === 'spawn-error') {
         assert.equal(launches, 0)
         assert.equal(video.compressedVideo(unit, 1, true), null)
         return
       }
       assert.equal(launches, 1)
+      assert.equal(context.document.documentElement.dataset.directVideo, 'true')
       if (scenario !== 'auto') {
         assert.equal(video.compressedVideo(unit, 1, false), false)
         assert.equal(video.compressedVideo(unit, 2, true), true)
@@ -131,12 +145,14 @@ async function check(platform, arch, scenario = 'auto') {
       }
       worker.stdout.write('{"presented":true}\n')
       assert.deepEqual(statuses, ['active'])
+      assert.equal(multiplierEnabled, true)
       const factor = manual || 2
-      worker.stdout.write(JSON.stringify({input: 30, output: 30 * factor, display: 60}) + '\n')
+      worker.stdout.write(JSON.stringify({detected: 30, input: 30, output: 30 * factor, display: 60}) + '\n')
       const rates = JSON.parse(marker.dataset.rates)
-      assert.equal(rates.engine, `VA-API · Vulkan ${factor}×`)
+      assert.equal(rates.engine, lsfg4 ? 'VA-API · Vulkan · LSFG 4.0 2×' : `VA-API · Vulkan ${factor}×`)
       assert.equal(rates.output, 30 * factor)
       assert.equal(rates.display, 60)
+      assert.equal(rates.detected, fps === 0 ? 30 : undefined)
       assert.equal(video.compressedVideo(unit, 3, false), true)
       const packets = Buffer.concat(input)
       assert.equal(packets.length, 40)
@@ -157,6 +173,38 @@ async function check(platform, arch, scenario = 'auto') {
         drawer = false
         assert.equal(video.compressedVideo(unit, 5, false), true)
         assert.equal(Buffer.concat(input).readUInt32LE(72), 0xffffffff)
+        // Both overlays share stdin with compressed packets. At 150% DPI,
+        // update only changed regions and never consume an RTP timestamp.
+        const panel = {
+          id: 'performances', textContent: '60 FPS',
+          getBoundingClientRect: () => ({width: 4, height: 2, right: 4, bottom: 2}),
+          querySelectorAll: () => [],
+        }
+        const notice = {getBoundingClientRect: () => ({left: 100, top: 60, width: 90, height: 30})}
+        context.document.querySelector = selector => selector.startsWith('#performances') ? panel :
+          selector.startsWith('.stream-notices') ? notice : null
+        input.length = 0
+        assert.equal(video.compressedVideo(unit, 6, false), true)
+        const overlays = Buffer.concat(input)
+        assert.equal(overlays.readUInt32LE(0), 0xfffffffe)
+        assert.equal(overlays.readUInt32LE(8), (150 << 16) | 90)
+        assert.equal(overlays.readUInt32LE(12), (135 << 16) | 45)
+        assert.equal(overlays.readUInt32LE(16), 0xffffffff)
+        assert.equal(overlays.readUInt32LE(20), 72)
+        assert.equal(overlays.readUInt32LE(108), 6)
+        input.length = 0
+        assert.equal(video.compressedVideo(unit, 7, false), true)
+        assert.equal(Buffer.concat(input).length, 20)
+        input.length = 0
+        context.document.querySelector = () => null
+        assert.equal(video.compressedVideo(unit, 8, false), true)
+        const clear = Buffer.concat(input)
+        assert.equal(clear.length, 52)
+        assert.equal(clear.readUInt32LE(0), 0xfffffffe)
+        assert.equal(clear.readUInt32LE(12), 0)
+        assert.equal(clear.readUInt32LE(16), 0xffffffff)
+        assert.equal(clear.readUInt32LE(20), 0)
+        assert.equal(clear.readUInt32LE(36), 8)
       }
       if (scenario === 'exit' || manual) {
         worker.emit('exit', 1)
@@ -171,6 +219,7 @@ async function check(platform, arch, scenario = 'auto') {
       }
     } finally {
       video.stop()
+      assert.equal(context.document.documentElement.dataset.directVideo, undefined)
     }
     assert.equal(video.compressedVideo(unit, 4, true), null)
   }
@@ -178,11 +227,12 @@ async function check(platform, arch, scenario = 'auto') {
 
 ;(async () => {
   checkVideoRoute()
-  for (const scenario of ['auto','opt-in','off','missing','headless','no-gpu','denied','no-xid','failed','exit','spawn-error','high-refresh','manual-3x','manual-4x','auto-fps','60fps']) {
+  for (const scenario of ['auto','lsfg4','opt-in','off','missing','headless','no-gpu','denied','no-xid','failed','exit','spawn-error','high-refresh','manual-3x','manual-4x','auto-fps','60fps']) {
     await check('linux','x64',scenario)
   }
   await check('win32','x64')
   await check('win32','x64','missing-vulkan')
+  await check('win32','x64','missing-vulkan4')
   await check('darwin','arm64')
   await check('darwin','x64')
   console.log('Preload platform isolation passed')

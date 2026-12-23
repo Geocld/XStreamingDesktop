@@ -5,7 +5,7 @@ import { ipcRenderer } from 'electron'
 
 import { vulkanWorker } from './vulkanWorker'
 import { canTryDirectVideo, directVideo, hasVideoTap, releaseVideo } from './dma'
-import { lsfgMultiplier, lsfgPhases } from './lsfgFrames'
+import { advanceDisplayClock, lsfgMultiplier, lsfgPhases } from './lsfgFrames'
 import { createFsr } from './fsr'
 import { createCadenceProbe } from './cadenceProbe'
 import { frameGenerator } from '../shared/frameGeneration'
@@ -35,14 +35,14 @@ interface Generator {
 
 type Frame = { pixels: ArrayBuffer, width: number, height: number }
 type Status = 'active' | 'missing' | 'failed' | 'vulkan_failed'
-type Options = { mode: string, fps: number, lsfgFactor?: number, lsfgBackend?: string, fsr: boolean, sharpness: number }
+type Options = { mode: string, fps: number, flow?: number, lsfgModel?: '3.1' | '4.0', lsfgFactor?: number, lsfgBackend?: string, fsr: boolean, sharpness: number }
 let stopSession: (() => void) | undefined
 let sharpness = 2
 
 let generation = 0
 
-export function videoRuntime(action: 'choose' | 'check' | 'reset', key: Engine): Promise<RuntimeInfo> {
-    return ipcRenderer.invoke('video-runtime', action, key)
+export function videoRuntime(action: 'choose' | 'check' | 'reset', key: Engine, model?: '3.1' | '4.0'): Promise<RuntimeInfo> {
+    return ipcRenderer.invoke('video-runtime', action, key, model)
 }
 
 export function setSharpness(value: number) {
@@ -53,7 +53,7 @@ export function setSharpness(value: number) {
 // receives its parent window ID and DLL path from the main process.
 export const directPath = process.platform === 'linux' && canTryDirectVideo(binaryPath('build/linux/lsfg-dmabuf'))
 
-export async function startFrameGeneration(options: Options, report: (status: Status) => void, retry = false) {
+export async function startFrameGeneration(options: Options, notify: (status: Status, models?: RuntimeInfo['models'], current?: string, multiplier?: boolean) => void, retry = false) {
     stopSession?.()
     const session = ++generation
     const { mode, fsr } = options
@@ -72,9 +72,11 @@ export async function startFrameGeneration(options: Options, report: (status: St
     const xe = mode === 'lsfg' ? 0 : intel ? 2 : Number(mode.slice(2))
     let fps = options.fps === 60 ? 60 : 30
     setSharpness(options.sharpness)
-    const info = await videoRuntime('check', generator.engine).catch(() => undefined)
+    const info = await videoRuntime('check', generator.engine, options.lsfgModel).catch(() => undefined)
     if (session !== generation) return
-    const modern = mode === 'lsfg' && /(?:^|[\\/])lsfg-vk\.dll$/i.test(info?.path || '')
+    const four = mode === 'lsfg' && !!info?.lsfg4
+    const report = (status: Status) => notify(status, info?.models, four ? '4.0' : '3.1', metal || vulkan)
+    const modern = four || mode === 'lsfg' && /(?:^|[\\/])lsfg-vk\.dll$/i.test(info?.path || '')
     const failure = modern ? 'vulkan_failed' : 'failed'
     if (info?.status !== 'ready') {
         if (linux) releaseVideo()
@@ -93,15 +95,15 @@ export async function startFrameGeneration(options: Options, report: (status: St
     }
     // Keep Auto conservative on handhelds. Higher factors are opt-in.
     const directFactor = options.lsfgFactor === 0 ? 2 : options.lsfgFactor
-    if (!retry && directPath && info.xid && hasVideoTap() && options.fps === 30 &&
+    if (!retry && directPath && info.xid && hasVideoTap() && [0, 30, 60].includes(options.fps) &&
         (directFactor === 2 || directFactor === 3 || directFactor === 4) && !fsr) {
         try {
             stopSession = directVideo(binaryPath('build/linux/lsfg-dmabuf'), runtime, info.xid, directFactor, () => {
                 state.frameGeneration = 'active'
                 report('active')
             }, () => {
-                if (session === generation) void startFrameGeneration(options, report, true)
-            })
+                if (session === generation) void startFrameGeneration(options, notify, true)
+            }, four, options.fps, options.flow)
             return
         } catch { /* Spawn can also fail synchronously. Keep the ordinary worker. */ }
     }
@@ -122,7 +124,7 @@ export async function startFrameGeneration(options: Options, report: (status: St
     let animation = 0, callback = 0
     let lastSource = -Infinity, lastDisplay = -Infinity
     let nextSample = -Infinity
-    const paced = linux && options.fps === 30
+    const paced = () => (linux || (windowsLsfg && vulkan)) && options.fps === 30
     let lastResult = performance.now(), since = lastResult
     let displayed = 0, accepted = 0, baseline = 0
     let phases = metal || vulkan ? lsfgPhases(factor, fps, hz) : [1, 2]
@@ -243,7 +245,7 @@ export async function startFrameGeneration(options: Options, report: (status: St
         // media timeline, independent of the monitor's refresh rate.
         // Anchor the 30 Hz sampler to the media timeline. A late 60 Hz
         // delivery should not move all subsequent deadlines by half a frame.
-        const early = paced ? time < nextSample - 250 / fps : gap < 750 / fps
+        const early = paced() ? time < nextSample - 250 / fps : gap < 750 / fps
         if (busy || document.hidden || (!auto && gap >= 0 && early)) {
             decoded?.close()
             return
@@ -279,7 +281,7 @@ export async function startFrameGeneration(options: Options, report: (status: St
                     }
                     if (gap >= 0 && gap < 750 / fps) return
                 }
-                if (paced) {
+                if (paced()) {
                     const interval = 1000 / fps
                     nextSample = gap < 0 || time - nextSample > interval * 0.75
                         ? time + interval : nextSample + interval
@@ -335,7 +337,12 @@ export async function startFrameGeneration(options: Options, report: (status: St
                 xeReady ||= valid
             } else {
                 // Bound latency to one pair, even on an overloaded display.
-                if (paced && valid) {
+                if (windowsLsfg && vulkan && valid) {
+                    // Keep the previous original, never a whole stale pair.
+                    // When 75 Hz consumes 2.5 of 3 phases per pair, discard
+                    // excess intermediate phases instead of skipping originals.
+                    while (pending.length > 1) pool.push(pending.shift().pixels)
+                } else if (paced() && valid) {
                     // Absorb one early pair without throwing away both phases.
                     while (pending.length > phases.length) pool.push(pending.shift().pixels)
                 } else if (pending.length >= phases.length || !valid) {
@@ -404,7 +411,7 @@ export async function startFrameGeneration(options: Options, report: (status: St
         if (total >= baseline) {
             const rate = (count: number) => Math.round(count * 1000 / elapsed)
             canvas.dataset.rates = JSON.stringify({
-                engine: xe ? generator.label : `LSFG 3.1 · ${metal ? 'Metal' : modern ? 'Vulkan 2.0' : vulkan ? 'Vulkan' : 'D3D11'} ${factor}×`,
+                engine: xe ? generator.label : four ? `LSFG 4.0 · Vulkan ${factor}×` : `LSFG 3.1 · ${metal ? 'Metal' : modern ? 'Vulkan 2.0' : vulkan ? 'Vulkan' : 'D3D11'} ${factor}×`,
                 input: rate(accepted), output: rate(total - baseline), display: rate(displayed),
                 detected: auto ? probe.detected : undefined,
             })
@@ -464,7 +471,9 @@ export async function startFrameGeneration(options: Options, report: (status: St
             return fail(error)
         }
         lastResult = now
-        lastDisplay = Math.max(now - frameTime / 2, Math.min(now, lastDisplay + frameTime))
+        lastDisplay = windowsLsfg && vulkan
+            ? advanceDisplayClock(lastDisplay, now, frameTime, hz)
+            : Math.max(now - frameTime / 2, Math.min(now, lastDisplay + frameTime))
         displayed++
         if (canvas.isConnected) recordRates(now)
     }
@@ -485,7 +494,7 @@ export async function startFrameGeneration(options: Options, report: (status: St
             delete process.env.LSFG_CACHE
         }
         generate = linux
-            ? vulkanWorker(binaryPath('build/linux/lsfg-worker'), runtime) as Generator
+            ? vulkanWorker(binaryPath('build/linux/lsfg-worker'), runtime, options.flow) as Generator
             : __non_webpack_require__(binaryPath(binary))
         window.addEventListener('pagehide', stop)
         animation = requestAnimationFrame(present)

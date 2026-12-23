@@ -14,6 +14,17 @@ src=../build/lsfg-vk-mit
 mkdir -p "$src"
 tar -xzf "$archive" --strip-components=1 -C "$src"
 patch -s -d "$src" -p1 < stream.patch
+rev4=a99dd2faa08751df7bf56b4657cbdeedb8dfc9ef
+sha4=1b196837f9291d3083caeb6960fadb14bc12c9ce31d2813e07ad3e8b0993702e
+archive4=../build/lsfg4.tar.gz
+if [[ ! -f "$archive4" ]]; then
+  curl -fsSL --retry 3 "https://codeload.github.com/AreChen/LSFG4-VK/tar.gz/$rev4" -o "$archive4.tmp"
+  mv "$archive4.tmp" "$archive4"
+fi
+echo "$sha4  $archive4" | sha256sum -c -
+mkdir -p ../build/lsfg4-vk
+tar -xzf "$archive4" --strip-components=1 -C ../build/lsfg4-vk
+patch -s -d ../build/lsfg4-vk -p1 < model.patch
 dma=${XS_DMABUF:-AUTO}
 if [[ "$dma" = AUTO ]]; then
     dma=OFF
