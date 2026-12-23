@@ -49,6 +49,8 @@ export default class IpcApp extends IpcBase {
       resolve({
         isAuthenticating: authentication._isAuthenticating,
         isAuthenticated: authentication._isAuthenticated,
+        authenticationStatus: authentication._authenticationStatus,
+        authenticationError: authentication._authenticationError,
         user: this.getUserState(),
       });
     });
@@ -78,12 +80,10 @@ export default class IpcApp extends IpcBase {
   }
 
   msalLogin() {
-    return new Promise(resolve => {
-      this._application._msalAuthentication.getMsalDeviceCode().then(data => {
-        this._application._msalAuthentication.doPollForDeviceCodeAuth(data.device_code)
-        resolve(data)
-      })
-    });
+    return this._application._msalAuthentication.getMsalDeviceCode().then(data => {
+      this._application._msalAuthentication.doPollForDeviceCodeAuth(data.device_code)
+      return data
+    })
   }
 
   quit() {

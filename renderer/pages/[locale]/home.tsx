@@ -222,7 +222,84 @@ function Home() {
   }[]>([]);
 
   const authInterval = useRef(null);
+  const msalModalOpen = useRef(false);
   const autoConnectTriggered = useRef(false);
+
+  const stopAuthPolling = () => {
+    if (authInterval.current) {
+      clearInterval(authInterval.current);
+      authInterval.current = null;
+    }
+  };
+
+  const showLogin = () => {
+    stopAuthPolling();
+    setLoading(false);
+    msalModalOpen.current = false;
+    setShowMsalModal(false);
+    setShowLoginModal(true);
+  };
+
+  const loadConsoles = () => {
+    let cachedConsoles: any = localStorage.getItem(LOCAL_CONSOLES) || '[]';
+
+    try {
+      cachedConsoles = JSON.parse(cachedConsoles);
+    } catch {
+      cachedConsoles = [];
+    }
+
+    if (cachedConsoles.length) {
+      setConsoles(cachedConsoles);
+      setLoading(false);
+
+      Ipc.send("consoles", "get").then(res => {
+        setConsoles(res);
+        localStorage.setItem(LOCAL_CONSOLES, JSON.stringify(res));
+      });
+    } else {
+      setLoading(true);
+      setLoadingText(t("Fetching consoles..."));
+      Ipc.send("consoles", "get").then(res => {
+        setConsoles(res);
+        setLoading(false);
+        localStorage.setItem(LOCAL_CONSOLES, JSON.stringify(res));
+      });
+    }
+  };
+
+  const handleAuthState = (args) => {
+    if (args.isAuthenticating === true) {
+      if (msalModalOpen.current) {
+        setLoading(false);
+        return;
+      }
+      setLoading(true);
+      setLoadingText(t(args.authenticationStatus || "Loading..."));
+      return;
+    }
+
+    if (args.isAuthenticated === true) {
+      stopAuthPolling();
+      msalModalOpen.current = false;
+      setShowMsalModal(false);
+      window.sessionStorage.setItem("isLogined", "1");
+      setIsLogined(true);
+      loadConsoles();
+      return;
+    }
+
+    if (args.authenticationError) {
+      showLogin();
+    }
+  };
+
+  const startAuthPolling = () => {
+    stopAuthPolling();
+    authInterval.current = setInterval(() => {
+      Ipc.send("app", "getAuthState").then(handleAuthState).catch(showLogin);
+    }, 500);
+  };
 
   useEffect(() => {
     const localTheme = localStorage.getItem('theme');
@@ -251,95 +328,22 @@ function Home() {
     }
 
     if (_isLogined === "1") {
-      // Get Consoles
-      let _consoles: any = localStorage.getItem(LOCAL_CONSOLES) || '[]'
-
-      try {
-        _consoles = JSON.parse(_consoles)
-      } catch {
-        _consoles = []
-      }
-
-      if (_consoles.length) {
-        setConsoles(_consoles);
-        setLoading(false);
-
-        Ipc.send("consoles", "get").then(res => {
-          setConsoles(res);
-          localStorage.setItem(LOCAL_CONSOLES, JSON.stringify(res));
-        });
-      } else {
-        setLoadingText(t("Fetching consoles..."));
-        Ipc.send("consoles", "get").then(res => {
-          setConsoles(res);
-          setLoading(false);
-        });
-      }
+      loadConsoles();
     } else {
+      setLoadingText(t("Checking login status..."));
       Ipc.send("app", "checkAuthentication").then((isLogin) => {
         if (isLogin) {
-          // Silence login, refresh token
-          console.log("Silence login, refresh token");
-          authInterval.current = setInterval(() => {
-            console.log("Requesting AuthState...");
-
-            Ipc.send("app", "getAuthState").then((args) => {
-              console.log("Received AuthState:", args);
-
-              if (args.isAuthenticating === true) {
-                setLoading(true);
-              } else if (
-                args.isAuthenticated === true &&
-                args.user.signedIn === true
-              ) {
-                clearInterval(authInterval.current);
-                window.sessionStorage.setItem("isLogined", "1");
-                setIsLogined(true);
-
-                // Get Consoles
-                let _consoles: any = localStorage.getItem(LOCAL_CONSOLES) || '[]'
-
-                try {
-                  _consoles = JSON.parse(_consoles)
-                } catch {
-                  _consoles = []
-                }
-
-                if (_consoles.length) {
-                  setConsoles(_consoles);
-                  setLoading(false);
-
-                  // Silent update
-                  Ipc.send("consoles", "get").then(res => {
-                    setConsoles(res);
-
-                    localStorage.setItem(LOCAL_CONSOLES, JSON.stringify(res));
-
-                  });
-                } else {
-                  setLoadingText(t("Fetching consoles..."));
-                  Ipc.send("consoles", "get").then(res => {
-                    setConsoles(res);
-                    setLoading(false);
-
-                    localStorage.setItem(LOCAL_CONSOLES, JSON.stringify(res));
-                  });
-                }
-
-              }
-            });
-          }, 500);
+          startAuthPolling();
         } else {
           console.log("Full auth flow");
-          setLoading(false);
-          setShowLoginModal(true);
+          showLogin();
         }
-      });
+      }).catch(showLogin);
     }
 
 
     return () => {
-      if (authInterval.current) clearInterval(authInterval.current);
+      stopAuthPolling();
     };
   }, [t, setTheme]);
 
@@ -375,126 +379,31 @@ function Home() {
 
   const handleLogin = () => {
     setLoading(true);
-    setLoadingText(t("Loading..."));
+    setLoadingText(t(settings.use_msal
+      ? "Getting authorization code..."
+      : "Waiting for authorization..."));
     setShowLoginModal(false);
     if (settings.use_msal) {
       Ipc.send("app", "msalLogin").then(data => {
         setMsalData(data);
         setLoading(false);
+        msalModalOpen.current = true;
         setShowMsalModal(true);
-      });
+        startAuthPolling();
+      }).catch(showLogin);
     } else {
       Ipc.send("app", "login").then(() => {
-        // Check login state
-        authInterval.current = setInterval(() => {
-          console.log("Requesting AuthState...");
-          Ipc.send("app", "getAuthState").then((args) => {
-            console.log("Received AuthState:", args);
-
-            if (args.isAuthenticating === true) {
-              setLoading(true);
-            } else if (
-              args.isAuthenticated === true &&
-              args.user.signedIn === true
-            ) {
-              clearInterval(authInterval.current);
-              setIsLogined(true);
-              window.sessionStorage.setItem("isLogined", "1");
-              setLoading(false);
-
-              // Get Consoles
-              let _consoles: any = localStorage.getItem(LOCAL_CONSOLES) || '[]'
-
-              try {
-                _consoles = JSON.parse(_consoles)
-              } catch {
-                _consoles = []
-              }
-
-              if (_consoles.length) {
-                setConsoles(_consoles);
-                
-                // Silent update
-                Ipc.send("consoles", "get").then(res => {
-                  console.log("consoles:", res);
-                  setConsoles(res);
-
-                  localStorage.setItem(LOCAL_CONSOLES, JSON.stringify(res));
-
-                });
-              } else {
-                setLoading(true);
-                setLoadingText(t("Fetching consoles..."));
-                Ipc.send("consoles", "get").then(res => {
-                  console.log("consoles:", res);
-                  setConsoles(res);
-                  setLoading(false);
-
-                  localStorage.setItem(LOCAL_CONSOLES, JSON.stringify(res));
-                });
-              }
-              
-            }
-          });
-        }, 500);
-      });
+        startAuthPolling();
+      }).catch(showLogin);
     }
   };
 
   const handleMsalComplete = () => {
+    msalModalOpen.current = false;
     setShowMsalModal(false);
-    // Check login state
-    authInterval.current = setInterval(() => {
-      console.log("Requesting AuthState...");
-      Ipc.send("app", "getAuthState").then((args) => {
-        console.log("Received AuthState:", args);
-
-        if (args.isAuthenticating === true) {
-          setLoading(true);
-        } else if (
-          args.isAuthenticated === true &&
-          args.user.signedIn === true
-        ) {
-          clearInterval(authInterval.current);
-          setIsLogined(true);
-          window.sessionStorage.setItem("isLogined", "1");
-          setLoading(false);
-
-          // Get Consoles
-          let _consoles: any = localStorage.getItem(LOCAL_CONSOLES) || '[]'
-
-          try {
-            _consoles = JSON.parse(_consoles)
-          } catch {
-            _consoles = []
-          }
-
-          if (_consoles.length) {
-            setConsoles(_consoles);
-            
-            // Silent update
-            Ipc.send("consoles", "get").then(res => {
-              console.log("consoles:", res);
-              setConsoles(res);
-
-              localStorage.setItem(LOCAL_CONSOLES, JSON.stringify(res));
-
-            });
-          } else {
-            setLoading(true);
-            setLoadingText(t("Fetching consoles..."));
-            Ipc.send("consoles", "get").then(res => {
-              console.log("consoles:", res);
-              setConsoles(res);
-              setLoading(false);
-
-              localStorage.setItem(LOCAL_CONSOLES, JSON.stringify(res));
-            });
-          }
-          
-        }
-      });
-    }, 500);
+    setLoading(true);
+    setLoadingText(t("Waiting for authorization..."));
+    startAuthPolling();
   };
 
   const toggleAutoConnect = (serverId: string) => {

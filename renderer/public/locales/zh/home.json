@@ -8,6 +8,13 @@
   "Fetching user info...": "正在获取用户信息...",
   "Fetching consoles...": "正在获取终端信息...",
   "Checking login status...": "正在检查登录...",
+  "Using saved login credentials...": "正在使用已保存的登录凭据...",
+  "Refreshing login credentials...": "正在刷新登录凭据...",
+  "Getting streaming credentials...": "正在获取串流凭据...",
+  "Getting web credentials...": "正在获取 Web 凭据...",
+  "Getting authorization code...": "正在获取授权码...",
+  "Waiting for authorization...": "正在等待授权...",
+  "Completing login...": "正在完成登录...",
   "auto_connect_enabled": "快速连接已启用",
   "enable_auto_connect": "启用快速连接"
 }

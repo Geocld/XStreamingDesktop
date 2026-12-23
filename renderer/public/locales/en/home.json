@@ -8,6 +8,13 @@
   "Fetching user info...": "Fetching user info...",
   "Fetching consoles...": "Fetching consoles...",
   "Checking login status...": "Checking login status...",
+  "Using saved login credentials...": "Using saved login credentials...",
+  "Refreshing login credentials...": "Refreshing login credentials...",
+  "Getting streaming credentials...": "Getting streaming credentials...",
+  "Getting web credentials...": "Getting web credentials...",
+  "Getting authorization code...": "Getting authorization code...",
+  "Waiting for authorization...": "Waiting for authorization...",
+  "Completing login...": "Completing login...",
   "auto_connect_enabled": "Auto-connect enabled",
   "enable_auto_connect": "Enable auto-connect"
 }

@@ -29,6 +29,8 @@ export default class Authentication {
 
   _isAuthenticating: boolean = false;
   _isAuthenticated: boolean = false;
+  _authenticationStatus: string = "";
+  _authenticationError: string = null;
   _appLevel: number = 0;
 
   constructor(application: Application) {
@@ -41,6 +43,8 @@ export default class Authentication {
   checkAuthentication() {
     this._isAuthenticating = true;
     this._isAuthenticated = false;
+    this._authenticationStatus = "Checking login status...";
+    this._authenticationError = null;
 
     this._application.log(
       "authenticationV2",
@@ -69,6 +73,8 @@ export default class Authentication {
           "authenticationV2",
           "[checkAuthentication()] No tokens are present."
         );
+        this._isAuthenticating = false;
+        this._authenticationStatus = "";
         return false;
       }
     }
@@ -80,207 +86,82 @@ export default class Authentication {
       "[startSilentFlow()] Starting silent flow..."
     );
     this._isAuthenticating = true;
+    this._authenticationError = null;
+    void this.runSilentFlow();
+  }
 
-    // Get stream token from cache
-    const _streamToken = getStreamToken();
-    const _webToken = getWebToken();
+  private async runSilentFlow() {
+    try {
+      const streamToken = getStreamToken();
+      const webToken = getWebToken();
+      const xHomeToken = streamToken?.xHomeToken;
+      const xCloudToken = streamToken?.xCloudToken;
+      const validStreamToken =
+        (xHomeToken && isStreamTokenValid(xHomeToken)) ||
+        (xCloudToken && isStreamTokenValid(xCloudToken));
 
-    if (
-      _streamToken &&
-      (_streamToken.xHomeToken || _streamToken.xCloudToken) &&
-      _webToken
-    ) {
-      const {xHomeToken, xCloudToken} = _streamToken;
-
-      console.log('startSilentFlow xCloudToken:', xCloudToken)
-
-      if (xHomeToken || xCloudToken) {
-        this._appLevel = 1;
-
-        if (xCloudToken) {
-          this._appLevel = 2;
-        }
-
-        if (
-          xHomeToken &&
-          isStreamTokenValid(xHomeToken) &&
-          isWebTokenValid(_webToken)
-        ) {
-          // Use cache directly
-          this._application.authenticationCompleted(
-            {
-              xHomeToken: xHomeToken
-                ? new StreamingToken(xHomeToken.data)
-                : xHomeToken,
-              xCloudToken: xCloudToken
-                ? new StreamingToken(xCloudToken.data)
-                : xCloudToken,
-            },
-            _webToken,
-          );
-        } else if (
-          xCloudToken &&
-          isStreamTokenValid(xCloudToken) &&
-          isWebTokenValid(_webToken)
-        ) {
-          // Use cache directly
-          this._application.authenticationCompleted(
-            {
-              xHomeToken: xHomeToken
-                ? new StreamingToken(xHomeToken.data)
-                : xHomeToken,
-              xCloudToken: xCloudToken
-                ? new StreamingToken(xCloudToken.data)
-                : xCloudToken,
-            },
-            _webToken,
-          );
-        } else {
-          // Skip refreshTokens within 23 hours
-          console.log('Skip refreshTokens within 23 hours')
-          if (
-            Date.now() - this._tokenStore.getTokenUpdateTime() <
-            23 * 60 * 60 * 1000
-          ) {
-            console.log('[startSilentFlow] skip refreshTokens - branch1');
-
-            // Get new streaming token
-            this.getStreamingToken(this._tokenStore)
-              .then(streamingTokens => {
-                // console.log('streamingTokens:', JSON.stringify(streamingTokens));
-                this._xal.getWebToken(this._tokenStore).then(webToken => {
-                  if (streamingTokens.xCloudToken !== null) {
-                    this._appLevel = 2;
-                  } else {
-                    this._appLevel = 1;
-                  }
-                  saveStreamToken(streamingTokens);
-                  saveWebToken(webToken);
-                  this._application.authenticationCompleted(streamingTokens, webToken);
-                });
-              });
-          } else {
-            this._xal
-              .refreshTokens(this._tokenStore)
-              .then(() => {
-                console.log(
-                  '[startSilentFlow()] Tokens have been refreshed - branch1',
-                );
-                this.getStreamingToken(this._tokenStore)
-                  .then(streamingTokens => {
-                    // log.info('streamingTokens:', streamingTokens);
-                    this._xal.getWebToken(this._tokenStore).then(webToken => {
-                      if (streamingTokens.xCloudToken !== null) {
-                        this._appLevel = 2;
-                      } else {
-                        this._appLevel = 1;
-                      }
-                      saveStreamToken(streamingTokens);
-                      saveWebToken(webToken);
-                      this._application.authenticationCompleted(streamingTokens, webToken);
-                    });
-                  });
-              })
-              .catch(e => {
-                // Clear tokenstore if auth fail
-                clearStreamToken();
-                clearWebToken();
-                this._tokenStore.clear();
-                dialog.showMessageBox({
-                  message: '[startSilentFlow() - 182] refreshTokens error:' + e.message,
-                  type: "error",
-                });
-              });
-          }
-        }
+      if (validStreamToken && isWebTokenValid(webToken)) {
+        this._authenticationStatus = "Using saved login credentials...";
+        this._appLevel = xCloudToken ? 2 : 1;
+        this._authenticationStatus = "Completing login...";
+        this._application.authenticationCompleted(
+          {
+            xHomeToken: xHomeToken
+              ? new StreamingToken(xHomeToken.data)
+              : xHomeToken,
+            xCloudToken: xCloudToken
+              ? new StreamingToken(xCloudToken.data)
+              : xCloudToken,
+          },
+          webToken,
+        );
+        return;
       }
-    } else {
-      this._xal
-        .refreshTokens(this._tokenStore)
-        .then(() => {
-          this._application.log(
-            "authenticationV2",
-            "[startSilentFlow()] Tokens have been refreshed"
-          );
 
-          this.getStreamingToken(this._tokenStore)
-            .then((streamingTokens) => {
-              if (streamingTokens.xCloudToken !== null) {
-                this._application.log(
-                  "authenticationV2",
-                  "[startSilentFlow()] Retrieved both xHome and xCloud tokens"
-                );
-                this._appLevel = 2;
-              } else {
-                this._application.log(
-                  "authenticationV2",
-                  "[startSilentFlow()] Retrieved xHome token only"
-                );
-                this._appLevel = 1;
-              }
+      const shouldRefreshTokens =
+        !this._tokenStore.getSisuToken() ||
+        Date.now() - this._tokenStore.getTokenUpdateTime() >=
+          23 * 60 * 60 * 1000;
 
-              this._xal
-                .getWebToken(this._tokenStore)
-                .then((webToken) => {
-                  this._application.log(
-                    "authenticationV2",
-                    __filename + "[startSilentFlow()] Web token received"
-                  );
+      if (shouldRefreshTokens) {
+        this._authenticationStatus = "Refreshing login credentials...";
+        await this._xal.refreshTokens(this._tokenStore);
+      }
 
-                  saveStreamToken(streamingTokens);
-                  saveWebToken(webToken);
+      this._authenticationStatus = "Getting streaming credentials...";
+      const streamingTokens = await this.getStreamingToken(this._tokenStore);
+      this._appLevel = streamingTokens.xCloudToken ? 2 : 1;
 
-                  this._application.authenticationCompleted(
-                    streamingTokens,
-                    webToken
-                  );
-                })
-                .catch((error) => {
-                  this._application.log(
-                    "authenticationV2",
-                    __filename +
-                      "[startSilentFlow()] Failed to retrieve web tokens:",
-                    error
-                  );
-                  clearStreamToken();
-                  clearWebToken();
-                  this._tokenStore.clear();
-                  dialog.showMessageBox({
-                    message:
-                      "Error: Failed to retrieve web tokens:" +
-                      JSON.stringify(error),
-                    type: "error",
-                  });
-                });
-            })
-            .catch((err) => {
-              this._application.log(
-                "authenticationV2",
-                "[startSilentFlow()] Failed to retrieve streaming tokens:",
-                err
-              );
-              clearStreamToken();
-              clearWebToken();
-              this._tokenStore.clear();
-              dialog.showMessageBox({
-                message:
-                  "Error: Failed to retrieve streaming tokens:" +
-                  JSON.stringify(err),
-                type: "error",
-              });
-            });
-        })
-        .catch(e => {
-          // Clear tokenstore if auth fail
-          clearStreamToken();
-          clearWebToken();
-          this._tokenStore.clear();
-          dialog.showMessageBox({
-                message: '[startSilentFlow() - 275] refreshTokens error:' + e.message,
-                type: "error",
-              });
-        });
+      this._authenticationStatus = "Getting web credentials...";
+      const freshWebToken = await this._xal.getWebToken(this._tokenStore);
+      saveStreamToken(streamingTokens);
+      saveWebToken(freshWebToken);
+      this._authenticationStatus = "Completing login...";
+      this._application.authenticationCompleted(streamingTokens, freshWebToken);
+    } catch (error) {
+      this.failAuthentication(error);
+      void dialog.showMessageBox({
+        message:
+          "Login failed, please login again: " +
+          (error?.message || JSON.stringify(error)),
+        type: "error",
+      });
     }
+  }
+
+  failAuthentication(error) {
+    this._application.log(
+      "authenticationV2",
+      "[authenticationFailed()] Authentication failed:",
+      error,
+    );
+    clearStreamToken();
+    clearWebToken();
+    this._tokenStore.clear();
+    this._isAuthenticating = false;
+    this._isAuthenticated = false;
+    this._authenticationStatus = "";
+    this._authenticationError = error?.message || String(error);
   }
 
   startAuthflow() {
@@ -288,6 +169,10 @@ export default class Authentication {
       "authenticationV2",
       "[startAuthflow()] Starting authentication flow"
     );
+    this._isAuthenticating = true;
+    this._isAuthenticated = false;
+    this._authenticationStatus = "Waiting for authorization...";
+    this._authenticationError = null;
 
     this._xal
       .getRedirectUri()
@@ -296,6 +181,7 @@ export default class Authentication {
 
         this._authCallback = (redirectUri) => {
           this._isAuthenticating = true;
+          this._authenticationStatus = "Completing login...";
           this._application.log(
             "authenticationV2",
             "[startAuthFlow()] Got redirect URI:",
@@ -304,6 +190,10 @@ export default class Authentication {
           this._xal
             .authenticateUser(this._tokenStore, redirect, redirectUri)
             .then((result) => {
+              if (!result) {
+                throw new Error("Authorization was not completed successfully");
+              }
+
               this._application.log(
                 "authenticationV2",
                 "[startAuthFlow()] Authenticated user:",
@@ -318,6 +208,7 @@ export default class Authentication {
                 "[startAuthFlow()] Error authenticating user:",
                 err
               );
+              this.failAuthentication(err);
               dialog.showErrorBox(
                 "Error",
                 "Error authenticating user. Error details: " +
@@ -332,6 +223,7 @@ export default class Authentication {
           "[startAuthFlow()] Error getting redirect URI:",
           err
         );
+        this.failAuthentication(err);
         dialog.showErrorBox(
           "Error",
           "Error getting redirect URI. Error details: " + JSON.stringify(err)
@@ -373,6 +265,9 @@ export default class Authentication {
               "authenticationV2",
               "[startWebviewHooks()] Authentication Callback is not defined:",
               this._authCallback
+            );
+            this.failAuthentication(
+              new Error("Authentication Callback is not defined"),
             );
             dialog.showErrorBox(
               "Error",

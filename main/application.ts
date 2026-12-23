@@ -331,11 +331,15 @@ export default class Application {
       uhs: webToken.data.DisplayClaims.xui[0].uhs,
     });
 
-    this._authentication._isAuthenticating = false;
-    this._authentication._isAuthenticated = true;
+    this._authentication._isAuthenticating = true;
+    this._authentication._isAuthenticated = false;
+    this._authentication._authenticationStatus = "Fetching user info...";
+    this._authentication._authenticationError = null;
 
-    this._msalAuthentication._isAuthenticating = false;
-    this._msalAuthentication._isAuthenticated = true;
+    this._msalAuthentication._isAuthenticating = true;
+    this._msalAuthentication._isAuthenticated = false;
+    this._msalAuthentication._authenticationStatus = "Fetching user info...";
+    this._msalAuthentication._authenticationError = null;
 
     this._webApi
       .getProvider("profile")
@@ -368,11 +372,6 @@ export default class Application {
             }
           }
         }
-
-        // Run workers
-        this._xboxWorker = new xboxWorker(this);
-        this._ipc.onUserLoaded();
-        this._discordRpc.setIdle();
       })
       .catch((error) => {
         this.log(
@@ -381,6 +380,20 @@ export default class Application {
           "[authenticationCompleted()] Failed to retrieve user profile:",
           error
         );
+      })
+      .finally(() => {
+        this._authentication._isAuthenticating = false;
+        this._authentication._isAuthenticated = true;
+        this._authentication._authenticationStatus = "";
+
+        this._msalAuthentication._isAuthenticating = false;
+        this._msalAuthentication._isAuthenticated = true;
+        this._msalAuthentication._authenticationStatus = "";
+
+        // Run workers even if the optional profile request failed.
+        this._xboxWorker = new xboxWorker(this);
+        this._ipc.onUserLoaded();
+        this._discordRpc.setIdle();
       });
   }
 

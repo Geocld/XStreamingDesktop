@@ -8,6 +8,13 @@
   "Fetching user info...": "Obtenção de informações do usuário...",
   "Fetching consoles...": "Buscando consoles...",
   "Checking login status...": "Verificando status do login...",
+  "Using saved login credentials...": "Usando credenciais de login salvas...",
+  "Refreshing login credentials...": "Atualizando credenciais de login...",
+  "Getting streaming credentials...": "Obtendo credenciais de streaming...",
+  "Getting web credentials...": "Obtendo credenciais da Web...",
+  "Getting authorization code...": "Obtendo código de autorização...",
+  "Waiting for authorization...": "Aguardando autorização...",
+  "Completing login...": "Concluindo login...",
   "auto_connect_enabled": "Conexão automática ativada",
   "enable_auto_connect": "Ativar conexão automática"
 }

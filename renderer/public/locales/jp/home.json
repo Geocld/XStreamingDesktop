@@ -8,6 +8,13 @@
   "Fetching user info...": "Fetching user info...",
   "Fetching consoles...": "Fetching consoles...",
   "Checking login status...": "Checking login status...",
+  "Using saved login credentials...": "保存済みのログイン情報を使用しています...",
+  "Refreshing login credentials...": "ログイン情報を更新しています...",
+  "Getting streaming credentials...": "ストリーミング認証情報を取得しています...",
+  "Getting web credentials...": "Web 認証情報を取得しています...",
+  "Getting authorization code...": "認証コードを取得しています...",
+  "Waiting for authorization...": "認証を待っています...",
+  "Completing login...": "ログインを完了しています...",
   "auto_connect_enabled": "Auto-connect enabled",
   "enable_auto_connect": "Enable auto-connect"
 }

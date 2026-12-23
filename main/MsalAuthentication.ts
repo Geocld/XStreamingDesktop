@@ -21,6 +21,8 @@ export default class Authentication {
 
   _isAuthenticating: boolean = false;
   _isAuthenticated: boolean = false;
+  _authenticationStatus: string = "";
+  _authenticationError: string = null;
   _appLevel: number = 0;
 
   constructor(application: Application) {
@@ -31,6 +33,9 @@ export default class Authentication {
   }
 
   checkAuthentication() {
+    this._isAuthenticated = false;
+    this._authenticationStatus = "Checking login status...";
+    this._authenticationError = null;
     this._application.log(
       "authenticationV2",
       "[checkAuthentication()] Starting token check...",
@@ -45,6 +50,8 @@ export default class Authentication {
           "authenticationV2",
           "[checkAuthentication()] Deprecating old XAL token scope. Starting auth flow to get new tokens.",
         );
+        this._isAuthenticating = false;
+        this._authenticationStatus = "";
         return false;
       }
 
@@ -71,6 +78,8 @@ export default class Authentication {
           "authenticationV2",
           "[checkAuthentication()] No tokens are present.",
         );
+        this._isAuthenticating = false;
+        this._authenticationStatus = "";
         return false;
       }
     }
@@ -82,6 +91,7 @@ export default class Authentication {
       "[startSilentFlow()] Starting silent flow...",
     );
     this._isAuthenticating = true;
+    this._authenticationError = null;
 
     const settings: any = this._application._store.get(
       "settings",
@@ -104,81 +114,37 @@ export default class Authentication {
       this._msal.setDefaultHeaders({});
     }
 
-    this.getTokens();
+    void this.getTokens();
   }
 
-  getTokens() {
-    this.getStreamingToken()
-      .then((streamingTokens) => {
-        this._application.log(
-          "authenticationV2",
-          "[getTokens()] Retrieved streaming tokens:",
-          streamingTokens,
-        );
+  async getTokens() {
+    try {
+      this._authenticationStatus = "Getting streaming credentials...";
+      const streamingTokens = await this.getStreamingToken();
+      this._application.log(
+        "authenticationV2",
+        "[getTokens()] Retrieved streaming tokens:",
+        streamingTokens,
+      );
+      this._appLevel = streamingTokens.xCloudToken ? 2 : 1;
 
-        if (streamingTokens.xCloudToken !== undefined) {
-          this._application.log(
-            "authenticationV2",
-            "[getTokens()] Retrieved both xHome and xCloud tokens",
-          );
-          this._appLevel = 2;
-        } else {
-          this._application.log(
-            "authenticationV2",
-            "[getTokens()] Retrieved xHome token only",
-          );
-          this._appLevel = 1;
-        }
-
-        this._msal
-          .getWebToken()
-          .then((webToken) => {
-            this._application.log(
-              "authenticationV2",
-              __filename + "[getTokens()] Web token received",
-            );
-            this._application.authenticationCompleted(
-              streamingTokens,
-              webToken,
-            );
-          })
-          .catch((error) => {
-            this._application.log(
-              "authenticationV2",
-              __filename + "[getTokens()] Failed to retrieve web tokens:",
-              error,
-            );
-            clearStreamToken();
-            clearWebToken();
-            this._tokenStore.clear();
-            this._tokenStore.removeAll();
-            dialog.showMessageBox({
-              message:
-                "failedToRetrieveWebTokens" +
-                " " +
-                JSON.stringify(error),
-              type: "error",
-            });
-          });
-      })
-      .catch((err) => {
-        this._application.log(
-          "authenticationV2",
-          "[startSilentFlow()] Failed to retrieve streaming tokens:",
-          err,
-        );
-        clearStreamToken();
-        clearWebToken();
-        this._tokenStore.clear();
-        this._tokenStore.removeAll();
-        dialog.showMessageBox({
-          message:
-            "failedToRetrieveStreamingTokens" +
-            " " +
-            JSON.stringify(err),
-          type: "error",
-        });
+      this._authenticationStatus = "Getting web credentials...";
+      const webToken = await this._msal.getWebToken();
+      this._application.log(
+        "authenticationV2",
+        __filename + "[getTokens()] Web token received",
+      );
+      this._authenticationStatus = "Completing login...";
+      this._application.authenticationCompleted(streamingTokens, webToken);
+    } catch (error) {
+      this.failAuthentication(error);
+      void dialog.showMessageBox({
+        message:
+          "Login failed, please login again: " +
+          (error?.message || JSON.stringify(error)),
+        type: "error",
       });
+    }
   }
 
   getMsalDeviceCode() {
@@ -186,6 +152,10 @@ export default class Authentication {
       "authenticationV2",
       "[getMsalDeviceCode()] Starting get device code",
     );
+    this._isAuthenticating = true;
+    this._isAuthenticated = false;
+    this._authenticationStatus = "Getting authorization code...";
+    this._authenticationError = null;
 
     const settings: any = this._application._store.get(
       "settings",
@@ -208,11 +178,16 @@ export default class Authentication {
       this._msal.setDefaultHeaders({});
     }
 
-    return this._msal.doDeviceCodeAuth()
+    return this._msal.doDeviceCodeAuth().catch((error) => {
+      this.failAuthentication(error);
+      throw error;
+    });
   }
 
   doPollForDeviceCodeAuth(deviceCode) {
     this._isAuthenticating = true;
+    this._authenticationStatus = "Waiting for authorization...";
+    this._authenticationError = null;
 
     this._msal
       .doPollForDeviceCodeAuth(deviceCode)
@@ -223,7 +198,8 @@ export default class Authentication {
           token,
         );
 
-        this.getTokens();
+        this._authenticationStatus = "Completing login...";
+        void this.getTokens();
       })
       .catch((error) => {
         this._application.log(
@@ -231,17 +207,28 @@ export default class Authentication {
           "[doPollForDeviceCodeAuth()] Error during devicecode polling auth:",
           error,
         );
-        clearStreamToken();
-        clearWebToken();
-        this._tokenStore.clear();
-        this._tokenStore.removeAll();
+        this.failAuthentication(error);
         dialog.showErrorBox(
           "Error",
           "Failed to perform MSAL authentixation: " + JSON.stringify(error),
         );
-
-        this._isAuthenticating = false;
       });
+  }
+
+  failAuthentication(error) {
+    this._application.log(
+      "authenticationV2",
+      "[authenticationFailed()] Authentication failed:",
+      error,
+    );
+    clearStreamToken();
+    clearWebToken();
+    this._tokenStore.clear();
+    this._tokenStore.removeAll();
+    this._isAuthenticating = false;
+    this._isAuthenticated = false;
+    this._authenticationStatus = "";
+    this._authenticationError = error?.message || String(error);
   }
 
   startAuthflow() {
