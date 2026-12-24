@@ -1,4 +1,4 @@
-import Application from '../application'
+import type Application from '../application'
 
 interface EventArgs {
     action: string;
@@ -17,8 +17,10 @@ export default class IpcBase {
     onEvent(channel, event, args:EventArgs){
         this._application.log('Ipc:Recv', 'Received event: ['+channel+']', args)
         if(typeof this[args.action] === 'function') {
-            const response = (Object.keys(args.data).length > 0) ? this[args.action](args.data) : this[args.action]()
-            response.then((result) => {
+            // The promise also catches actions that throw before they return one
+            new Promise<any>((resolve) => {
+                resolve((Object.keys(args.data).length > 0) ? this[args.action](args.data) : this[args.action]())
+            }).then((result) => {
                 this.send(channel, {
                     action: args.action,
                     id: args.id,
