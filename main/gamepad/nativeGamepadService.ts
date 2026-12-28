@@ -468,6 +468,23 @@ class NativeGamepadServiceImpl {
     return targetName === "controller" && message.includes(SDL_CONTROLLER_NOT_CORRELATED_MESSAGE);
   }
 
+  private isUnsupportedRumbleError(message: string) {
+    return /not supported|unsupported/i.test(message);
+  }
+
+  private shouldIgnoreUnsupportedRumble(data?: {
+    deviceId?: unknown;
+    suppressTransientErrors?: unknown;
+  }) {
+    if (data?.suppressTransientErrors === true) {
+      return true;
+    }
+    if (data?.suppressTransientErrors === false) {
+      return false;
+    }
+    return !normalizeDeviceId(data?.deviceId);
+  }
+
   private removeController(
     deviceId: string,
     options: { closeInstance: boolean; closeJoystick?: boolean; reason?: string | null }
@@ -791,32 +808,77 @@ class NativeGamepadServiceImpl {
     low?: unknown;
     high?: unknown;
     durationMs?: unknown;
+    suppressTransientErrors?: unknown;
   }) {
-    const entry = this.getActiveEntry(data?.deviceId);
-    if (!entry) {
-      throw new Error("No native controller is available.");
-    }
-
     const low = clampUnit(data?.low ?? 1);
     const high = clampUnit(data?.high ?? 1);
     const durationMs = clampDurationMs(data?.durationMs);
+    const ignoreUnsupported = this.shouldIgnoreUnsupportedRumble(data);
+    const entry = this.getActiveEntry(data?.deviceId);
+    if (!entry) {
+      if (ignoreUnsupported) {
+        return {
+          ok: true,
+          ignored: true,
+          reason: "no_controller" as const,
+          deviceId: null,
+          targets: [] as string[],
+          low,
+          high,
+          durationMs,
+        };
+      }
+      throw new Error("No native controller is available.");
+    }
+
     const targets = this.getRumbleTargets(entry, "hasRumble", "rumble");
     if (targets.length < 1) {
+      if (ignoreUnsupported) {
+        return {
+          ok: true,
+          ignored: true,
+          reason: "unsupported" as const,
+          deviceId: entry.deviceId,
+          targets: [] as string[],
+          low,
+          high,
+          durationMs,
+        };
+      }
       throw new Error("Selected native controller does not support rumble.");
     }
 
     const failures: string[] = [];
+    const unsupportedFailures: string[] = [];
     const succeededTargets: string[] = [];
     for (const { name, target } of targets) {
       try {
         target.rumble(low, high, durationMs);
         succeededTargets.push(name);
       } catch (error) {
-        failures.push(`${name}: ${this.describeCallError(error)}`);
+        const message = this.describeCallError(error);
+        const failure = `${name}: ${message}`;
+        if (ignoreUnsupported && this.isUnsupportedRumbleError(message)) {
+          unsupportedFailures.push(failure);
+        } else {
+          failures.push(failure);
+        }
       }
     }
 
     if (succeededTargets.length < 1) {
+      if (ignoreUnsupported && failures.length < 1 && unsupportedFailures.length > 0) {
+        return {
+          ok: true,
+          ignored: true,
+          reason: "unsupported" as const,
+          deviceId: entry.deviceId,
+          targets: succeededTargets,
+          low,
+          high,
+          durationMs,
+        };
+      }
       throw new Error(`Native controller rumble failed: ${failures.join("; ")}`);
     }
 
@@ -846,24 +908,50 @@ class NativeGamepadServiceImpl {
     durationMs?: unknown;
     suppressTransientErrors?: unknown;
   }) {
-    const entry = this.getActiveEntry(data?.deviceId);
-    if (!entry) {
-      throw new Error("No native controller is available.");
-    }
-
     const left = clampUnit(data?.left ?? 1);
     const right = clampUnit(data?.right ?? 1);
     const durationMs = clampDurationMs(data?.durationMs);
     const suppressTransientErrors = data?.suppressTransientErrors !== false;
+    const ignoreUnsupported = this.shouldIgnoreUnsupportedRumble(data);
+    const entry = this.getActiveEntry(data?.deviceId);
+    if (!entry) {
+      if (ignoreUnsupported) {
+        return {
+          ok: true,
+          ignored: true,
+          reason: "no_controller" as const,
+          deviceId: null,
+          targets: [] as string[],
+          left,
+          right,
+          durationMs,
+        };
+      }
+      throw new Error("No native controller is available.");
+    }
+
     const targets = this.getRumbleTargets(entry, "hasRumbleTriggers", "rumbleTriggers").sort(
       (a, b) => Number(b.name === "joystick") - Number(a.name === "joystick")
     );
     if (targets.length < 1) {
+      if (ignoreUnsupported) {
+        return {
+          ok: true,
+          ignored: true,
+          reason: "unsupported" as const,
+          deviceId: entry.deviceId,
+          targets: [] as string[],
+          left,
+          right,
+          durationMs,
+        };
+      }
       throw new Error("Selected native controller does not support trigger rumble.");
     }
 
     const failures: string[] = [];
     const suppressedFailures: string[] = [];
+    const unsupportedFailures: string[] = [];
     const succeededTargets: string[] = [];
     for (const { name, target } of targets) {
       if (name === "controller" && succeededTargets.length > 0) {
@@ -878,6 +966,8 @@ class NativeGamepadServiceImpl {
         const failure = `${name}: ${message}`;
         if (suppressTransientErrors && this.isControllerCorrelationError(name, message)) {
           suppressedFailures.push(failure);
+        } else if (ignoreUnsupported && this.isUnsupportedRumbleError(message)) {
+          unsupportedFailures.push(failure);
         } else {
           failures.push(failure);
         }
@@ -885,6 +975,19 @@ class NativeGamepadServiceImpl {
     }
 
     if (succeededTargets.length < 1) {
+      if (ignoreUnsupported && failures.length < 1 && suppressedFailures.length < 1 && unsupportedFailures.length > 0) {
+        return {
+          ok: true,
+          ignored: true,
+          reason: "unsupported" as const,
+          deviceId: entry.deviceId,
+          targets: succeededTargets,
+          left,
+          right,
+          durationMs,
+        };
+      }
+
       if (failures.length < 1 && suppressedFailures.length > 0) {
         this.pushLog(
           `native gamepad service: trigger rumble suppressed transient failures ${suppressedFailures.join(
@@ -934,4 +1037,5 @@ class NativeGamepadServiceImpl {
   }
 }
 
+export { NativeGamepadServiceImpl };
 export const NativeGamepadService = new NativeGamepadServiceImpl();
