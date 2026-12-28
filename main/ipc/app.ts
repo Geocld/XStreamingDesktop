@@ -209,34 +209,35 @@ export default class IpcApp extends IpcBase {
     });
   }
 
-  startNativeGamepadTestSession() {
-    return Promise.resolve(NativeGamepadService.start());
+  async startNativeGamepadTestSession() {
+    return NativeGamepadService.start();
   }
 
-  stopNativeGamepadTestSession() {
-    return Promise.resolve(NativeGamepadService.stop());
+  async stopNativeGamepadTestSession() {
+    return NativeGamepadService.stop();
   }
 
-  getNativeGamepadTestSnapshot() {
-    return Promise.resolve(NativeGamepadService.getSnapshot());
+  async getNativeGamepadTestSnapshot() {
+    return NativeGamepadService.getSnapshot();
   }
 
-  triggerNativeGamepadTestRumble(data: {
+  async triggerNativeGamepadTestRumble(data: {
     deviceId?: unknown;
     low?: unknown;
     high?: unknown;
     durationMs?: unknown;
+    suppressTransientErrors?: unknown;
   }) {
-    return Promise.resolve(NativeGamepadService.rumble(data || {}));
+    return NativeGamepadService.rumble(data || {});
   }
 
-  triggerNativeGamepadTestTriggerRumble(data: {
+  async triggerNativeGamepadTestTriggerRumble(data: {
     deviceId?: unknown;
     left?: unknown;
     right?: unknown;
     durationMs?: unknown;
     suppressTransientErrors?: unknown;
   }) {
-    return Promise.resolve(NativeGamepadService.rumbleTriggers(data || {}));
+    return NativeGamepadService.rumbleTriggers(data || {});
   }
 }
