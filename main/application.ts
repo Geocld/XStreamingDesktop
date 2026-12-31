@@ -14,6 +14,7 @@ import Ipc from "./ipc";
 import { defaultSettings } from '../renderer/context/userContext.defaults'
 import { frameGenerator } from '../shared/frameGeneration'
 import DiscordRpcHelper from './helpers/discordrpc'
+import { initializeCredentialStorage } from './helpers/credentialStorage'
 
 import xboxWebApi from "xbox-webapi";
 import xCloudApi from "./helpers/xcloudapi";
@@ -166,15 +167,12 @@ export default class Application {
         this.logVideoFailure(`${mode} ${error.slice(0, 160)}`)
       }
     })
-    this._authentication = new Authentication(this);
-    this._msalAuthentication = new MsalAuthentication(this);
     this._discordRpc = new DiscordRpcHelper();
 
     if (settings.discord_rpc !== false) {
       this._discordRpc.enable()
     }
 
-    this._ipc.startUp();
 
     // Prevent display from sleeping
     const id = powerSaveBlocker.start('prevent-display-sleep')
@@ -267,6 +265,20 @@ export default class Application {
           "[loadApplicationDefaults()] Electron has been fully loaded. Ready to open windows"
         );
 
+        let warned = false;
+        initializeCredentialStorage(() => {
+          if (warned) return;
+          warned = true;
+          void dialog.showMessageBox({
+            type: "warning",
+            title: "Xbox credential storage",
+            message: "XStreaming could not use secure credential storage.",
+            detail: "New Xbox credentials will only be kept for this session. To try saving again, unlock or enable your system keyring and restart XStreaming.",
+          }).catch(() => {});
+        });
+        this._authentication = new Authentication(this);
+        this._msalAuthentication = new MsalAuthentication(this);
+        this._ipc.startUp();
         this.openMainWindow();
         this._authentication.startWebviewHooks();
       })
