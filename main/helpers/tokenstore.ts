@@ -1,45 +1,43 @@
 import { TokenStore } from '../xal'
-import Store from 'electron-store'
+import { readCredential, writeCredential, clearCredential } from './credentialStorage'
 
 export default class AuthTokenStore extends TokenStore {
 
-    private _store = new Store()
-
     load() {
-        const tokens = this._store.get('user.tokenstore', '{}') as string
-        this.loadJson(tokens)
-
-        return true
+        const tokens = readCredential('tokenstore')
+        this.reset()
+        return typeof tokens === 'string' ? this.loadJson(tokens) : false
     }
 
     save() {
+        this._tokenUpdateTime = Date.now()
         const data = JSON.stringify({
             userToken: this._userToken?.data,
             sisuToken: this._sisuToken?.data,
             jwtKeys: this._jwtKeys,
-            tokenUpdateTime: Date.now(),
+            tokenUpdateTime: this._tokenUpdateTime,
         })
 
-        this._store.set('user.tokenstore', data)
+        writeCredential('tokenstore', data)
     }
 
     getTokenUpdateTime() {
-        const tokens = this._store.get('user.tokenstore', '{}') as string
-        this.loadJson(tokens)
         return this._tokenUpdateTime;
     }
 
-    clear() {
-        this._store.delete('user.tokenstore')
+    reset() {
         this._userToken = undefined
         this._sisuToken = undefined
         this._jwtKeys = undefined
+        this._tokenUpdateTime = 0
+    }
+
+    clear() {
+        this.reset()
+        clearCredential('tokenstore')
     }
 
     removeAll() {
-        this._userToken = undefined
-        this._sisuToken = undefined
-
-        this._store.delete('user.tokenstore')
+        this.clear()
     }
 }

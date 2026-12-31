@@ -2,6 +2,7 @@ import IpcBase from "./base";
 import { session } from "electron";
 import { clearStreamToken } from '../helpers/streamTokenStore';
 import { clearWebToken } from '../helpers/webTokenStore';
+import { clearSavedCredentials } from '../helpers/credentialStorage';
 import { defaultSettings } from "../../renderer/context/userContext.defaults";
 import { NativeGamepadService } from "../gamepad/nativeGamepadService";
 
@@ -109,12 +110,11 @@ export default class IpcApp extends IpcBase {
       session.defaultSession
         .clearStorageData()
         .then(() => {
-          this._application._authentication._tokenStore.clear();
-          this._application._msalAuthentication._tokenStore.clear();
+          clearSavedCredentials();
+          this._application._authentication._tokenStore.reset();
+          this._application._msalAuthentication._tokenStore.reset();
           this._application._store.delete("user");
           this._application._store.delete("auth");
-          clearStreamToken();
-          clearWebToken();
 
           this._application.log(
             "authentication",

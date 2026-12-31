@@ -247,8 +247,7 @@ export default class xCloudApi {
               this._application.log(
                 "xCloudApi",
                 "post(" + url + ") resolve:",
-                response.statusCode,
-                responseData
+                response.statusCode
               );
 
               let returnData = responseData;

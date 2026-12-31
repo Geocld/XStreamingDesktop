@@ -1,34 +1,8 @@
-import Store from 'electron-store';
+import { readCredential, writeCredential, clearCredential } from './credentialStorage';
 
-const store = new Store();
-
-const STORE_KEY = 'user.webToken';
-
-export const saveWebToken = (token: any) => {
-  console.log('saveStreamToken:', token);
-  try {
-    store.set(STORE_KEY, token);
-  // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  } catch (e) {
-    store.set(STORE_KEY, {});
-  }
-};
-
-export const getWebToken = (): any => {
-  try {
-    const token = store.get(STORE_KEY);
-    if (!token) {
-      return null;
-    }
-    return token;
-  } catch {
-    return null;
-  }
-};
-
-export const clearWebToken = () => {
-  store.set(STORE_KEY, {});
-};
+export const saveWebToken = (token: any) => writeCredential('webToken', token);
+export const getWebToken = (): any => readCredential('webToken') ?? null;
+export const clearWebToken = () => clearCredential('webToken');
 
 const calculateSecondsLeft = (date: any) => {
   const expiresOn = date;

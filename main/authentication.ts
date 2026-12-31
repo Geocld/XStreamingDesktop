@@ -142,18 +142,16 @@ export default class Authentication {
       this.failAuthentication(error);
       void dialog.showMessageBox({
         message:
-          "Login failed, please login again: " +
-          (error?.message || JSON.stringify(error)),
+          "Xbox authentication did not complete. Please sign in again.",
         type: "error",
       });
     }
   }
 
-  failAuthentication(error) {
+  failAuthentication(_error) {
     this._application.log(
       "authenticationV2",
-      "[authenticationFailed()] Authentication failed:",
-      error,
+      "[authenticationFailed()] Authentication failed.",
     );
     clearStreamToken();
     clearWebToken();
@@ -161,7 +159,7 @@ export default class Authentication {
     this._isAuthenticating = false;
     this._isAuthenticated = false;
     this._authenticationStatus = "";
-    this._authenticationError = error?.message || String(error);
+    this._authenticationError = "Xbox authentication did not complete.";
   }
 
   startAuthflow() {
@@ -184,8 +182,7 @@ export default class Authentication {
           this._authenticationStatus = "Completing login...";
           this._application.log(
             "authenticationV2",
-            "[startAuthFlow()] Got redirect URI:",
-            redirectUri
+            "[startAuthFlow()] Got OAuth redirect."
           );
           this._xal
             .authenticateUser(this._tokenStore, redirect, redirectUri)
@@ -196,8 +193,7 @@ export default class Authentication {
 
               this._application.log(
                 "authenticationV2",
-                "[startAuthFlow()] Authenticated user:",
-                result
+                "[startAuthFlow()] Authenticated user."
               );
 
               this.startSilentFlow();
@@ -205,14 +201,12 @@ export default class Authentication {
             .catch((err) => {
               this._application.log(
                 "authenticationV2",
-                "[startAuthFlow()] Error authenticating user:",
-                err
+                "[startAuthFlow()] Error authenticating user."
               );
               this.failAuthentication(err);
               dialog.showErrorBox(
                 "Error",
-                "Error authenticating user. Error details: " +
-                  JSON.stringify(err)
+                "Xbox authentication did not complete."
               );
             });
         };
@@ -220,13 +214,12 @@ export default class Authentication {
       .catch((err) => {
         this._application.log(
           "authenticationV2",
-          "[startAuthFlow()] Error getting redirect URI:",
-          err
+          "[startAuthFlow()] Error getting redirect URI."
         );
         this.failAuthentication(err);
         dialog.showErrorBox(
           "Error",
-          "Error getting redirect URI. Error details: " + JSON.stringify(err)
+          "Could not start Xbox authentication."
         );
       });
   }
@@ -253,8 +246,7 @@ export default class Authentication {
         ) {
           this._application.log(
             "authenticationV2",
-            "[startWebviewHooks()] Got redirect URI from OAUTH:",
-            details.responseHeaders.Location[0]
+            "[startWebviewHooks()] Got OAuth redirect."
           );
           this._authWindow.close();
 
@@ -263,16 +255,14 @@ export default class Authentication {
           } else {
             this._application.log(
               "authenticationV2",
-              "[startWebviewHooks()] Authentication Callback is not defined:",
-              this._authCallback
+              "[startWebviewHooks()] Authentication callback is not defined."
             );
             this.failAuthentication(
               new Error("Authentication Callback is not defined"),
             );
             dialog.showErrorBox(
               "Error",
-              "Authentication Callback is not defined. Error details: " +
-                JSON.stringify(this._authCallback)
+              "Authentication callback is not defined."
             );
           }
 
@@ -339,10 +329,10 @@ export default class Authentication {
           "xgpuweb",
           settings.force_region_ip
         );
-      } catch (error) {
+      } catch {
         this._application.log(
           "authenticationV2",
-          error
+          "[getStreamingToken()] Cloud token request failed; trying fallback."
         );
         try {
           this._xal._xcloudToken = await this._xal.getStreamToken(
@@ -350,10 +340,10 @@ export default class Authentication {
             "xgpuwebf2p",
             settings.force_region_ip
           );
-        } catch (error) {
+        } catch {
           this._application.log(
             "authenticationV2",
-            error
+            "[getStreamingToken()] Cloud fallback token request failed."
           );
           this._xal._xcloudToken = null;
         }

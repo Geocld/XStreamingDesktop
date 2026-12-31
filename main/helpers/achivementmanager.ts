@@ -31,16 +31,15 @@ export default class AchivementManager {
           },
         )
         .then((res: any) => {
-          // log.info('[getHistoryAchivements] getHistoryAchivements:', JSON.stringify(res));
           if (res.titles) {
             resolve(res.titles);
           } else {
             resolve([]);
           }
         })
-        .catch(e => {
-          console.log('[getHistoryAchivements] error:', e);
-          reject(e);
+        .catch(() => {
+          // HTTP errors can carry authenticated request configuration.
+          reject(new Error('Could not load Xbox achievement history.'));
         });
     });
   }
@@ -74,9 +73,8 @@ export default class AchivementManager {
             resolve([]);
           }
         })
-        .catch(e => {
-          console.log('[getAchivementDetail] error:', e);
-          reject(e);
+        .catch(() => {
+          reject(new Error('Could not load Xbox achievement details.'));
         });
     });
   }

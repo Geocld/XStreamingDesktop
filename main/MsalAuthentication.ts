@@ -57,8 +57,7 @@ export default class Authentication {
 
       this._application.log(
         "authenticationV2",
-        "[checkAuthentication()] Tokens are valid:",
-        this._tokenStore.getUserToken(),
+        "[checkAuthentication()] Tokens are valid.",
       );
       this.startSilentFlow();
 
@@ -123,8 +122,7 @@ export default class Authentication {
       const streamingTokens = await this.getStreamingToken();
       this._application.log(
         "authenticationV2",
-        "[getTokens()] Retrieved streaming tokens:",
-        streamingTokens,
+        "[getTokens()] Retrieved streaming credentials.",
       );
       this._appLevel = streamingTokens.xCloudToken ? 2 : 1;
 
@@ -141,7 +139,7 @@ export default class Authentication {
       void dialog.showMessageBox({
         message:
           "Login failed, please login again: " +
-          (error?.message || JSON.stringify(error)),
+          "Xbox authentication did not complete.",
         type: "error",
       });
     }
@@ -180,7 +178,7 @@ export default class Authentication {
 
     return this._msal.doDeviceCodeAuth().catch((error) => {
       this.failAuthentication(error);
-      throw error;
+      throw new Error("Could not request an Xbox device code.");
     });
   }
 
@@ -191,11 +189,10 @@ export default class Authentication {
 
     this._msal
       .doPollForDeviceCodeAuth(deviceCode)
-      .then((token) => {
+      .then(() => {
         this._application.log(
           "authenticationV2",
-          "[doPollForDeviceCodeAuth()] Devicecode authentication successful:",
-          token,
+          "[doPollForDeviceCodeAuth()] Device code authentication successful.",
         );
 
         this._authenticationStatus = "Completing login...";
@@ -204,22 +201,20 @@ export default class Authentication {
       .catch((error) => {
         this._application.log(
           "authenticationV2",
-          "[doPollForDeviceCodeAuth()] Error during devicecode polling auth:",
-          error,
+          "[doPollForDeviceCodeAuth()] Device code authentication failed.",
         );
         this.failAuthentication(error);
         dialog.showErrorBox(
           "Error",
-          "Failed to perform MSAL authentixation: " + JSON.stringify(error),
+          "Xbox device code authentication failed.",
         );
       });
   }
 
-  failAuthentication(error) {
+  failAuthentication(_error) {
     this._application.log(
       "authenticationV2",
-      "[authenticationFailed()] Authentication failed:",
-      error,
+      "[authenticationFailed()] Authentication failed.",
     );
     clearStreamToken();
     clearWebToken();
@@ -228,7 +223,7 @@ export default class Authentication {
     this._isAuthenticating = false;
     this._isAuthenticated = false;
     this._authenticationStatus = "";
-    this._authenticationError = error?.message || String(error);
+    this._authenticationError = "Xbox authentication did not complete.";
   }
 
   startAuthflow() {
@@ -263,8 +258,7 @@ export default class Authentication {
       .then((data) => {
         this._application.log(
           "authenticationV2",
-          "[startAuthflow()] Starting devicecode auth:",
-          data,
+          "[startAuthflow()] Starting device code authentication.",
         );
 
         dialog.showMessageBox({
@@ -276,21 +270,18 @@ export default class Authentication {
 
         this._msal
           .doPollForDeviceCodeAuth(data.device_code)
-          .then((token) => {
-            console.log('doPollForDeviceCodeAuth success22222', token)
+          .then(() => {
             this._application.log(
               "authenticationV2",
-              "[startAuthflow()] Devicecode authentication successful:",
-              token,
+              "[startAuthflow()] Device code authentication successful.",
             );
 
             this.getTokens();
           })
-          .catch((error) => {
+          .catch(() => {
             this._application.log(
               "authenticationV2",
-              "[startAuthflow()] Error during devicecode polling auth:",
-              error,
+              "[startAuthflow()] Device code authentication failed.",
             );
             clearStreamToken();
             clearWebToken();
@@ -298,17 +289,16 @@ export default class Authentication {
             this._tokenStore.removeAll();
             dialog.showErrorBox(
               "Error",
-              "Failed to perform MSAL authentixation: " + JSON.stringify(error),
+              "Xbox device code authentication failed.",
             );
 
             this._isAuthenticating = false;
           });
       })
-      .catch((error) => {
+      .catch(() => {
         this._application.log(
           "authenticationV2",
-          "[startAuthflow()] Error during devicecode auth:",
-          error,
+          "[startAuthflow()] Could not request a device code.",
         );
         clearStreamToken();
         clearWebToken();
@@ -316,9 +306,7 @@ export default class Authentication {
         this._tokenStore.removeAll();
         dialog.showErrorBox(
           "Error",
-          "errorAuthentificationUser" +
-            " " +
-            JSON.stringify(error),
+          "Could not request an Xbox device code.",
         );
       });
   }
@@ -330,15 +318,13 @@ export default class Authentication {
 
     this._application.log(
       "authenticationV2",
-      "[getStreamingToken()] Found local token:",
-      userToken,
+      "[getStreamingToken()] Found local credentials.",
     );
 
     const streamingTokens = await this._msal.getStreamingTokens();
     this._application.log(
       "authenticationV2",
-      "[getStreamingToken()] Retrieved streaming tokens:",
-      streamingTokens,
+      "[getStreamingToken()] Retrieved streaming credentials.",
     );
 
     return {
