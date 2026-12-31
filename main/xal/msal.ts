@@ -317,11 +317,11 @@ export default class Msal {
         let _xcloudToken:StreamingToken | undefined = undefined
         try {
             _xcloudToken = await this.getStreamToken(gssvToken.data.Token, 'xgpuweb')
-        } catch(error){
+        } catch {
             try {
                 _xcloudToken = await this.getStreamToken(gssvToken.data.Token, 'xgpuwebf2p')
-            } catch(err) {
-                console.log('Failed to get xcloud streaming token, probably a non-supported country. Error:', err)
+            } catch {
+                console.log('Cloud streaming token request failed.')
             }
         }
 

@@ -15,7 +15,7 @@ export default class IpcBase {
     }
 
     onEvent(channel, event, args:EventArgs){
-        this._application.log('Ipc:Recv', 'Received event: ['+channel+']', args)
+        this._application.log('Ipc:Recv', 'Received event: ['+channel+']', args.action, args.id)
         if(typeof this[args.action] === 'function') {
             const response = (Object.keys(args.data).length > 0) ? this[args.action](args.data) : this[args.action]()
             response.then((result) => {
@@ -25,7 +25,7 @@ export default class IpcBase {
                     data: result,
                 })
             }).catch((error) => {
-                console.log('ERROR: IPC communication error from backend:', error)
+                this._application.log('Ipc', 'Backend action failed: ['+channel+']', args.action, args.id)
                 this.send(channel, {
                     action: args.action,
                     id: args.id,
@@ -46,7 +46,7 @@ export default class IpcBase {
     }
 
     send(channel, args:EventArgs){
-        this._application.log('Ipc:Send', 'Sending event: ['+channel+']', JSON.stringify(args))
+        this._application.log('Ipc:Send', 'Sending event: ['+channel+']', args.action, args.id)
         this._application._mainWindow.webContents.send(channel, {
             action: args.action,
             id: args.id,

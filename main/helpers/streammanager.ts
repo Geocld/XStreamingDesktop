@@ -195,26 +195,22 @@ export default class StreamManager {
                             this.getApi(this.getSession(sessionId).type).sendMSALAuth(sessionId, msalToken.data.lpt).then(() => {
                                 this.monitorSession(sessionId)
 
-                            }).catch((error) => {
-                                console.log('MSAL AUTH Error:', error)
-                                alert('MSAL AUTH Error:'+ error)
+                            }).catch(() => {
+                                console.log('Xbox stream authentication failed.')
                             })
-                        }).catch((error) => {
-                            console.log('MSAL AUTH Error:', error)
-                            alert('MSAL AUTH Error:'+ error)
+                        }).catch(() => {
+                            console.log('Could not obtain Xbox stream credentials.')
                         })
                     } else {
                         this._application._authentication._xal.getMsalToken(this._application._authentication._tokenStore).then((msalToken) => {
                             this.getApi(this.getSession(sessionId).type).sendMSALAuth(sessionId, msalToken.data.lpt).then(() => {
                                 this.monitorSession(sessionId)
 
-                            }).catch((error) => {
-                                console.log('MSAL AUTH Error:', error)
-                                alert('MSAL AUTH Error:'+ error)
+                            }).catch(() => {
+                                console.log('Xbox stream authentication failed.')
                             })
-                        }).catch((error) => {
-                            console.log('MSAL AUTH Error:', error)
-                            alert('MSAL AUTH Error:'+ error)
+                        }).catch(() => {
+                            console.log('Could not obtain Xbox stream credentials.')
                         })
                     }
                     

@@ -43,10 +43,8 @@ export default class Xal {
 
     constructor(tokenStore?:TokenStore){
         if(tokenStore && tokenStore._jwtKeys){
-            this.setKeys(tokenStore._jwtKeys.jwt).then((keys) => {
-                console.log('Keys loaded:', keys)
-            }).catch((error) => {
-                console.log('Failed to load keys:', error)
+            this.setKeys(tokenStore._jwtKeys.jwt).catch(() => {
+                console.log('Failed to load Xbox signing keys.')
             })
 
             this.tokenStore = tokenStore
@@ -69,7 +67,6 @@ export default class Xal {
                 resolve(this.jwtKeys)
 
             }).catch((error) => {
-                console.log('key error:', error)
                 reject(error)
             })
         });
@@ -139,7 +136,6 @@ export default class Xal {
         console.log('getDeviceTokenHack...')
         return new Promise<DeviceToken>((resolve, reject) => {
             this.getDeviceToken().then(deviceToken => {
-                console.log('getDeviceToken success:', deviceToken)
                 resolve(deviceToken)
             })
             .catch(error => {
@@ -152,9 +148,7 @@ export default class Xal {
                         // Clear data 
                         dialog.showMessageBox({
                             message:
-                                "Error: Failed to refresh device token:" +
-                                JSON.stringify(error) + 
-                                ", Please login again.",
+                                "Could not refresh Xbox device credentials. Please sign in again.",
                             type: "error",
                         });
                         this.tokenStore.clear && this.tokenStore.clear();
@@ -338,10 +332,9 @@ export default class Xal {
         
             const HttpClient = new Http()
             HttpClient.postRequest('login.live.com', '/oauth20_token.srf', headers, body).then((response) => {
-                console.log('refreshUserToken success: ', response.body())
                 resolve(new UserToken(response.body()))
             }).catch((error) => {
-                console.log('refreshUserToken fail:', error)
+                console.log('Xbox token refresh failed.')
                 reject(error)
             })
         })
@@ -538,11 +531,11 @@ export default class Xal {
             try {
                 this._xcloudToken = await this.getStreamToken(xstsToken, 'xgpuweb')
             } catch(error) {
-                console.error('[getStreamingToken] xgpuweb error:', error);
+                console.error('[getStreamingToken] Cloud token request failed.');
                 try {
                     this._xcloudToken = await this.getStreamToken(xstsToken, 'xgpuwebf2p')
                 } catch (e) {
-                    console.error('[getStreamingToken] xgpuwebf2p error:', e);
+                    console.error('[getStreamingToken] Cloud fallback token request failed.');
                 }
             }
         }
@@ -594,8 +587,6 @@ export default class Xal {
         state: string;
         codeChallange: ICodeChallange;
     }, code:string, state:string){
-
-        console.log('authenticateUser:', code, state)
 
         if(state !== redirectObject.state){
             // console.log('Authentication failed: State mismatch')

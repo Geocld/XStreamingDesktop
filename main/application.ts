@@ -317,11 +317,6 @@ export default class Application {
       "electron",
       __filename + "[authenticationCompleted()] authenticationCompleted called"
     );
-    this.log(
-      "electron",
-      __filename + "[authenticationCompleted()] streamingTokens:",
-      streamingTokens
-    );
 
     this.streamingTokens = streamingTokens
     this.webToken = webToken
@@ -373,12 +368,11 @@ export default class Application {
           }
         }
       })
-      .catch((error) => {
+      .catch(() => {
         this.log(
           "electron",
           __filename +
-          "[authenticationCompleted()] Failed to retrieve user profile:",
-          error
+          "[authenticationCompleted()] Failed to retrieve user profile."
         );
       })
       .finally(() => {

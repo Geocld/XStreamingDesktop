@@ -86,7 +86,7 @@ export default class Http {
 
                 response.on('end', () => {
                     if(response.statusCode >= 200 && response.statusCode <= 299){
-                        this._application.log('HTTP', 'post('+url+') resolve:', response.statusCode, responseData.substring(0, 100))
+                        this._application.log('HTTP', 'post('+url+') resolve:', response.statusCode)
 
                         let returnData = responseData
                         try {

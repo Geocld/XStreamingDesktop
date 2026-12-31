@@ -60,7 +60,6 @@ export default class WebsocketIPC {
 
     onMessage(event) {
         const ipcData = JSON.parse(event.data)
-        console.log(ipcData, this._on, this._onAction)
 
         if(this._on[ipcData.channel] !== undefined){
             for(const listener in this._on[ipcData.channel]){

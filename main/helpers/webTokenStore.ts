@@ -5,7 +5,6 @@ const store = new Store();
 const STORE_KEY = 'user.webToken';
 
 export const saveWebToken = (token: any) => {
-  console.log('saveStreamToken:', token);
   try {
     store.set(STORE_KEY, token);
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
